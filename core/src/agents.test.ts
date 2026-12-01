@@ -117,6 +117,33 @@ test('codexArgs: новый запуск и продолжение; промпт
   assert.ok(!resumed.includes('sandbox_workspace_write.network_access=true'));
 });
 
+test('codexArgs: актуальные модели передаются через один -m при новом запуске и resume, с прокси и без; пустая модель — без -m', () => {
+  for (const model of ['gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.1-sol']) {
+    for (const resumeThread of [undefined, 'th-1']) {
+      for (const proxy of [undefined, PROXY]) {
+        const args = codexArgs({ cwd: '/w', sandbox: 'read-only', model, resumeThread, proxy }, { lastFile: '/l' });
+        assert.equal(args.filter((a) => a === '-m').length, 1);
+        assert.equal(args[args.indexOf('-m') + 1], model);
+        assert.equal(args.includes('model_provider=purpleflow'), Boolean(proxy));
+        if (resumeThread) {
+          assert.deepEqual(args.slice(0, 2), ['exec', 'resume']);
+          assert.deepEqual(args.slice(-2), [resumeThread, '-']);
+        } else {
+          assert.equal(args.at(-1), '-');
+        }
+      }
+    }
+  }
+  for (const model of [undefined, '']) {
+    for (const resumeThread of [undefined, 'th-1']) {
+      for (const proxy of [undefined, PROXY]) {
+        const args = codexArgs({ cwd: '/w', sandbox: 'read-only', model, resumeThread, proxy }, { lastFile: '/l' });
+        assert.ok(!args.includes('-m'));
+      }
+    }
+  }
+});
+
 test('effort: claude --effort, codex model_reasoning_effort; без уровня флага нет', () => {
   const c = claudeArgs({ model: 'opus', effort: 'xhigh' });
   assert.equal(c[c.indexOf('--effort') + 1], 'xhigh');
