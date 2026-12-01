@@ -3,7 +3,8 @@ import type { DropOption } from '../components/Dropdown';
 import type { ProxyModels } from '../../../shared/models';
 
 /**
- * Встроенные подсказки моделей: алиасы claude, Fable и линейка gpt-6 (с gpt-6.1-terra) — их принимают и CLI, и AI-прокси PurpleSchool.
+ * Встроенные подсказки моделей: алиасы claude, Fable и линейки gpt-6 / gpt-6.1 / gpt-6.2.
+ * Фактическая доступность модели зависит от выбранного провайдера и авторизации.
  * Остальные модели прокси подмешиваются из GET /public/ai-proxy/models (mergeModelOptions). Можно ввести и любое имя.
  */
 export const MODEL_OPTIONS: Record<AgentKind, DropOption<string>[]> = {
@@ -15,6 +16,9 @@ export const MODEL_OPTIONS: Record<AgentKind, DropOption<string>[]> = {
     { value: 'haiku', label: 'haiku', hint: 'Быстрая и дешёвая — простые задачи' },
   ],
   codex: [
+    { value: 'gpt-6.2-astra', label: 'gpt-6.2-astra', hint: 'Актуальная — самая сильная, сложные задачи и планирование' },
+    { value: 'gpt-6.2-sol', label: 'gpt-6.2-sol', hint: 'Актуальная — сильная, планирование и сложный код' },
+    { value: 'gpt-6.1-sol', label: 'gpt-6.1-sol', hint: 'Предыдущая Sol — планирование и сложный код' },
     { value: 'gpt-6-astra', label: 'gpt-6-astra', hint: 'Самая сильная — сложные задачи и планирование' },
     { value: 'gpt-6-sol', label: 'gpt-6-sol', hint: 'Сильная — планирование и сложный код' },
     { value: 'gpt-6.1-terra', label: 'gpt-6.1-terra', hint: 'Рабочая — баланс скорости и качества' },

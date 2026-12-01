@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { modelName, pickerSections } from './agentPicker';
+import { MODEL_OPTIONS } from './models';
 
 const OPTS = {
   claude: [
@@ -66,5 +67,25 @@ test('modelName и порядок: новые сверху, псевдоним �
   assert.deepEqual(
     pickerSections(['claude'], OPTS, 'claude', '')[0].items.map((i) => i.model),
     ['', 'opus', 'sonnet'],
+  );
+});
+
+test('codex: человекочитаемые названия, поиск GPT 6.2 и сортировка 6.2 → 6.1 → 6 с пунктом «по умолчанию»', () => {
+  assert.equal(modelName('gpt-6.2-astra'), 'GPT 6.2 Astra');
+  assert.equal(modelName('gpt-6.2-sol'), 'GPT 6.2 Sol');
+  assert.equal(modelName('gpt-6.1-sol'), 'GPT 6.1 Sol');
+
+  const opts = { ...OPTS, codex: MODEL_OPTIONS.codex };
+  assert.deepEqual(
+    pickerSections(['codex'], opts, 'codex', '')[0].items.map((i) => i.model),
+    ['', 'gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna'],
+  );
+  assert.deepEqual(
+    pickerSections(['codex'], opts, 'codex', 'GPT 6.2')[0].items.map((i) => i.model),
+    ['gpt-6.2-astra', 'gpt-6.2-sol'],
+  );
+  assert.deepEqual(
+    pickerSections(['codex'], opts, 'codex', 'GPT 6.1 Sol')[0].items.map((i) => i.model),
+    ['gpt-6.1-sol'],
   );
 });

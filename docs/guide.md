@@ -307,6 +307,7 @@ codex exec --json --ephemeral --skip-git-repo-check --color never
 
 - Прокси подключается отдельным провайдером через `-c`, без правки `~/.codex/config.toml`:
   `[--ignore-user-config, если «Мои настройки агентов» выключены] -c model_provider=purpleflow -c model_providers.purpleflow.base_url=<URL> -c model_providers.purpleflow.env_key=PURPLEFLOW_OPENAI_API_KEY -c model_providers.purpleflow.wire_api=responses -c model_providers.purpleflow.supports_websockets=false`, ключ — в `PURPLEFLOW_OPENAI_API_KEY`. URL для codex — `https://app.purpleschool.ru/api-v2/public/ai-proxy/openai/v1` (переопределяется переменной `PURPLEFLOW_CODEX_PROXY_URL`).
+- Встроенный каталог Codex включает `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6.1-sol` (а также прежние `gpt-6-astra`, `gpt-6-sol`, `gpt-6.1-terra`, `gpt-6-luna`); выбранный идентификатор передаётся через `-m` как есть, а пустое значение оставляет выбор модели за CLI. Для моделей линейки GPT-6.2 требуется Codex CLI версии не ниже `0.166.0`. Наличие модели в каталоге не гарантирует её доступность у выбранного провайдера или в прокси PurpleSchool — фактический доступ зависит от провайдера и авторизации. При отказе провайдера возвращается ошибка без автоматической подмены модели и повторного запуска на другой модели.
 - Из JSONL берём `item.completed` (`agent_message`, `command_execution`, `reasoning`), `turn.completed.usage`, `error`/`turn.failed`.
 
 **openspec**: `init --tools none --no-animation .`, `validate <id> --type change --strict --json --no-interactive`, `archive <id> -y --json`.
