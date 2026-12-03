@@ -1,5 +1,5 @@
 // Меню файла по правой кнопке в списке изменений: действия git и прочее. Опасное — в два нажатия.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 export interface FileMenuItem {
@@ -34,10 +34,10 @@ export function FileMenu({
   const [asking, setAsking] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [pos, setPos] = useState(at);
-  const close = useCallback(() => {
+  const close = () => {
     if (box.current?.contains(document.activeElement)) returnFocus?.focus();
     onClose();
-  }, [onClose, returnFocus]);
+  };
   // У края окна меню не должно уходить за экран.
   useLayoutEffect(() => {
     const el = box.current;
@@ -60,7 +60,7 @@ export function FileMenu({
       window.removeEventListener('blur', onClose);
       if (returnFocus) document.removeEventListener('focusin', focus);
     };
-  }, [close, onClose, returnFocus]);
+  });
   useEffect(() => box.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus(), []);
 
   const press = async (it: FileMenuItem) => {
