@@ -1,10 +1,21 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown } from 'lucide-react';
 
 export interface DropOption<T extends string | number = string> {
   value: T;
   label: ReactNode;
+  group?: string;
   /** Вторая строка: путь, описание. */
   hint?: ReactNode;
   icon?: ReactNode;
@@ -103,6 +114,8 @@ function OptionList<T extends string | number>({
   listRef,
   empty,
   mono,
+  id,
+  ariaLabel,
 }: {
   options: DropOption<T>[];
   value: T | undefined;
@@ -113,36 +126,58 @@ function OptionList<T extends string | number>({
   listRef: React.RefObject<HTMLDivElement | null>;
   empty?: ReactNode;
   mono?: boolean;
+  id?: string;
+  ariaLabel?: string;
 }) {
   useEffect(() => {
     listRef.current?.querySelector<HTMLElement>(`[data-i="${active}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [active, listRef]);
   if (!pop.container) return null;
+  const groups: { label?: string; accented: boolean; rows: ReactNode[] }[] = [];
+  for (const [i, o] of options.entries()) {
+    const row = (
+      <button
+        key={String(o.value)}
+        id={id ? `${id}-${i}` : undefined}
+        type="button"
+        role="option"
+        tabIndex={id ? -1 : undefined}
+        data-i={i}
+        aria-selected={o.value === value}
+        disabled={o.disabled}
+        className={`dd-opt ${i === active ? 'is-active' : ''} ${o.value === value ? 'is-on' : ''}`}
+        onMouseEnter={() => setActive(i)}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => pick(o)}
+      >
+        {o.icon && <span className="dd-opt-icon">{o.icon}</span>}
+        <span className="dd-opt-text">
+          <span className="dd-opt-label">{o.label}</span>
+          {o.hint && <span className="dd-opt-hint">{o.hint}</span>}
+        </span>
+        {o.badge && !o.group && <Badge text={o.badge} title={o.badgeTitle} />}
+        {o.value === value && <Check size={14} className="dd-opt-check" />}
+      </button>
+    );
+    const group = groups.at(-1);
+    if (group && group.label === o.group) group.rows.push(row);
+    else groups.push({ label: o.group, accented: Boolean(o.badge), rows: [row] });
+  }
   return createPortal(
-    <div className={`dd-pop ${mono ? 'is-mono' : ''}`} style={pop.style} ref={listRef} role="listbox">
+    <div className={`dd-pop ${mono ? 'is-mono' : ''}`} style={pop.style} ref={listRef} role="listbox" id={id} aria-label={ariaLabel}>
       {options.length === 0 && <div className="dd-empty">{empty ?? 'Ничего не найдено'}</div>}
-      {options.map((o, i) => (
-        <button
-          key={String(o.value)}
-          type="button"
-          role="option"
-          data-i={i}
-          aria-selected={o.value === value}
-          disabled={o.disabled}
-          className={`dd-opt ${i === active ? 'is-active' : ''} ${o.value === value ? 'is-on' : ''}`}
-          onMouseEnter={() => setActive(i)}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => pick(o)}
-        >
-          {o.icon && <span className="dd-opt-icon">{o.icon}</span>}
-          <span className="dd-opt-text">
-            <span className="dd-opt-label">{o.label}</span>
-            {o.hint && <span className="dd-opt-hint">{o.hint}</span>}
-          </span>
-          {o.badge && <Badge text={o.badge} title={o.badgeTitle} />}
-          {o.value === value && <Check size={14} className="dd-opt-check" />}
-        </button>
-      ))}
+      {groups.map(({ label, accented, rows }, i) =>
+        label ? (
+          <div key={`${label}-${i}`} className="dd-group" role="group" aria-label={label}>
+            <div className={`dd-group-label${accented ? ' is-accented' : ''}`} aria-hidden="true">
+              {label}
+            </div>
+            {rows}
+          </div>
+        ) : (
+          rows
+        ),
+      )}
     </div>,
     pop.container,
   );
@@ -261,6 +296,11 @@ export function Select<T extends string | number>({
   );
 }
 
+function filterOptions(options: DropOption<string>[], value: string): DropOption<string>[] {
+  const query = value.trim().toLowerCase();
+  return query ? options.filter((o) => o.value.toLowerCase().includes(query)) : options;
+}
+
 /** Поле со списком подсказок: можно выбрать из списка или ввести своё (имя модели). */
 export function ComboInput({
   value,
@@ -286,7 +326,8 @@ export function ComboInput({
 }) {
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState(false);
-  const [active, setActive] = useState(-1);
+  const [activeValue, setActiveValue] = useState<string>();
+  const listId = useId();
   const wrap = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -294,9 +335,12 @@ export function ComboInput({
   const pop = usePopover(open, wrap, 300);
   useOutside(open, [wrap, list], close);
   // Пока человек не начал печатать — весь список; потом — подходящие.
-  const q = value.trim().toLowerCase();
-  const shown = typed && q ? options.filter((o) => String(o.value).toLowerCase().includes(q)) : options;
+  const shown = typed ? filterOptions(options, value) : options;
+  const active = typed && activeValue === undefined && shown.length > 0 ? 0 : shown.findIndex((o) => o.value === activeValue);
+  const setActive = (i: number) => setActiveValue(shown[i]?.value);
   const current = options.find((o) => o.value === value.trim());
+  const grouped = options.some((o) => o.group);
+  const visible = open && shown.length > 0 && Boolean(pop.container);
 
   const pick = (o: DropOption<string>) => {
     setOpen(false);
@@ -308,10 +352,10 @@ export function ComboInput({
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       setOpen(true);
-      setActive((a) => Math.min(shown.length - 1, a + 1));
+      setActive(Math.min(shown.length - 1, grouped && !open ? 0 : active + 1));
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      setActive((a) => Math.max(0, a - 1));
+      setActive(Math.max(0, active - 1));
     } else if (e.key === 'Enter') {
       e.preventDefault();
       if (open && shown[active]) pick(shown[active]);
@@ -335,19 +379,28 @@ export function ComboInput({
         placeholder={placeholder}
         disabled={disabled}
         spellCheck={false}
+        role="combobox"
         aria-label={ariaLabel}
+        aria-autocomplete="list"
+        aria-expanded={visible}
+        aria-controls={visible ? listId : undefined}
+        aria-activedescendant={visible && shown[active] ? `${listId}-${active}` : undefined}
         onFocus={() => {
           setTyped(false);
-          setActive(options.findIndex((o) => o.value === value));
+          setActiveValue(grouped ? undefined : options.find((o) => o.value === value)?.value);
           setOpen(true);
         }}
         onChange={(e) => {
-          onChange(e.target.value);
+          const text = e.target.value;
+          onChange(text);
           setTyped(true);
-          setActive(0);
+          setActiveValue(filterOptions(options, text)[0]?.value);
           setOpen(true);
         }}
-        onBlur={() => onCommit?.(value)}
+        onBlur={() => {
+          if (grouped) setOpen(false);
+          onCommit?.(value);
+        }}
         onKeyDown={onKey}
       />
       {current?.badge && <Badge text={current.badge} title={current.badgeTitle} />}
@@ -362,6 +415,7 @@ export function ComboInput({
           if (open) setOpen(false);
           else {
             setTyped(false);
+            if (grouped) setActiveValue(undefined);
             setOpen(true);
             input.current?.focus();
           }
@@ -369,8 +423,19 @@ export function ComboInput({
       >
         <ChevronDown size={14} className="dd-chev" />
       </button>
-      {open && shown.length > 0 && (
-        <OptionList options={shown} value={value} active={active} setActive={setActive} pick={pick} pop={pop} listRef={list} mono={mono} />
+      {visible && (
+        <OptionList
+          options={shown}
+          value={value}
+          active={active}
+          setActive={setActive}
+          pick={pick}
+          pop={pop}
+          listRef={list}
+          mono={mono}
+          id={listId}
+          ariaLabel={ariaLabel}
+        />
       )}
     </div>
   );

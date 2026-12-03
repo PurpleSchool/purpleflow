@@ -19,18 +19,18 @@ test('buildPreset: роли растут на ступень от пресета
     'gpt-6-luna',
   ]);
   assert.deepEqual(row(buildPreset('codex', 'optimal').models), [
-    'gpt-6-sol',
-    'gpt-6-sol',
+    'gpt-6.2-sol',
+    'gpt-6.2-sol',
     'gpt-6.1-terra',
     'gpt-6.1-terra',
     'gpt-6-luna',
     'gpt-6-luna',
   ]);
   assert.deepEqual(row(buildPreset('codex', 'max').models), [
-    'gpt-6-astra',
-    'gpt-6-astra',
-    'gpt-6-sol',
-    'gpt-6-sol',
+    'gpt-6.2-astra',
+    'gpt-6.2-astra',
+    'gpt-6.2-sol',
+    'gpt-6.2-sol',
     'gpt-6.1-terra',
     'gpt-6.1-terra',
   ]);
@@ -68,7 +68,7 @@ test('restrictAgents: без claude визуальная проверка по �
     },
   );
   assert.equal(r.agents.planner, 'codex');
-  assert.equal(r.models.planner, 'gpt-6-sol');
+  assert.equal(r.models.planner, 'gpt-6.2-sol');
   assert.equal(r.agents.visual, 'codex');
   assert.equal(r.agents.scan, undefined);
 });
@@ -83,7 +83,7 @@ test('buildPreset: opencode с AI-прокси — ступени моделей
     true,
   );
   assert.equal(r.agents.planner, 'opencode');
-  assert.equal(r.models.planner, 'gpt-6-sol');
+  assert.equal(r.models.planner, 'gpt-6.2-sol');
   assert.equal(r.models.executor, 'gpt-6.1-terra');
 });
 

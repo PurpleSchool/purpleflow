@@ -113,6 +113,7 @@ export function ModelsTab({ draft }: { draft: SettingsDraft }) {
                 disabled={Boolean(trial)}
                 className="role-model"
                 ariaLabel={`Модель: ${r.title}`}
+                agent={agent}
                 options={options[agent]}
                 placeholder={modelPlaceholder(agent, proxyOn)}
                 value={models[r.id]}
@@ -155,6 +156,7 @@ export function ModelsTab({ draft }: { draft: SettingsDraft }) {
             disabled={Boolean(trial)}
             className="role-model"
             ariaLabel="Модель: визуальная проверка"
+            agent={visualAgent}
             options={options[visualAgent]}
             placeholder={
               agents.executor === visualAgent && models.executor
@@ -185,6 +187,7 @@ export function ModelsTab({ draft }: { draft: SettingsDraft }) {
             disabled={Boolean(trial)}
             className="role-model"
             ariaLabel="Модель: менеджер прогона"
+            agent={managerAgent}
             options={options[managerAgent]}
             placeholder={modelPlaceholder(managerAgent, proxyOn)}
             value={models.manager ?? ''}
@@ -212,6 +215,7 @@ export function ModelsTab({ draft }: { draft: SettingsDraft }) {
             disabled={Boolean(trial)}
             className="role-model"
             ariaLabel="Модель: сканирование проекта"
+            agent={scanAgent}
             options={options[scanAgent]}
             placeholder={modelPlaceholder(scanAgent, proxyOn)}
             value={models.scan ?? ''}

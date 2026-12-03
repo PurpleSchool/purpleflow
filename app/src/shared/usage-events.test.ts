@@ -52,6 +52,11 @@ test('пресет прогона узнаётся по моделям роле�
   const codex = { planner: 'codex', executor: 'codex', reviewer: 'codex' } as const;
   assert.equal(presetOf(codex, { planner: 'gpt-6.1-terra', executor: 'gpt-6-luna', reviewer: 'gpt-6.1-terra' }), 'economy');
   assert.equal(
+    presetOf(codex, { planner: 'purpleflow/gpt-6.2-astra', executor: 'purpleflow/gpt-6.2-sol', reviewer: 'purpleflow/gpt-6.2-astra' }),
+    'max',
+  );
+  assert.equal(presetOf(codex, { planner: 'gpt-6-sol', executor: 'gpt-6.1-terra', reviewer: 'gpt-6-sol' }), 'optimal');
+  assert.equal(
     presetOf(codex, { planner: 'purpleflow/gpt-6-astra', executor: 'purpleflow/gpt-6-sol', reviewer: 'purpleflow/gpt-6-astra' }),
     'max',
   );

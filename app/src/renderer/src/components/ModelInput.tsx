@@ -1,21 +1,29 @@
 // Поле модели: ComboInput, который не даёт молча выбрать модель «только по подписке PurpleSchool», когда прокси не работает,
 // а предлагает включить PurpleSchool или войти в аккаунт.
+import type { AgentKind } from '@purpleflow/core';
 import { X } from 'lucide-react';
 import { useEffect, useState, type ComponentProps } from 'react';
 import { createPortal } from 'react-dom';
 import { cleanErr } from '../lib/api';
-import { PROXY_ONLY_TITLE, proxyOnly } from '../lib/models';
+import { PROXY_ONLY_BADGE, PROXY_ONLY_TITLE, proxyOnly } from '../lib/models';
 import { useStore } from '../lib/store';
 import { ComboInput } from './Dropdown';
 import { Button } from './ui';
 import { useDialogClose } from '../lib/useDialogClose';
 
-export function ModelInput(props: ComponentProps<typeof ComboInput>) {
+export function ModelInput({ agent, ...props }: ComponentProps<typeof ComboInput> & { agent?: AgentKind }) {
   const { state } = useStore();
   const proxy = state.settings?.proxy;
   const viaProxy = Boolean(proxy?.enabled && proxy.hasKey);
   const [gate, setGate] = useState<string | null>(null);
   const blocked = (v: string) => !viaProxy && proxyOnly(props.options, v);
+  const available: typeof props.options = [];
+  const subscription: typeof props.options = [];
+  const availableGroup = agent === 'codex' ? 'Модели Codex' : 'Модели агента';
+  for (const option of props.options) {
+    if (option.badge === PROXY_ONLY_BADGE) subscription.push({ ...option, group: 'Только с подпиской PurpleSchool' });
+    else available.push({ ...option, group: availableGroup });
+  }
 
   const apply = (v: string) => {
     props.onChange(v);
@@ -26,6 +34,7 @@ export function ModelInput(props: ComponentProps<typeof ComboInput>) {
     <>
       <ComboInput
         {...props}
+        options={[...available, ...subscription]}
         onChange={(v) => {
           if (blocked(v)) setGate(v.trim());
           else props.onChange(v);

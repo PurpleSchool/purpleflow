@@ -10,6 +10,7 @@ let box: Sandbox;
 let l: Launched;
 let api: http.Server;
 let calls: string[];
+let modelCatalogDelay: Promise<void> | undefined;
 
 const EMAIL = 'new@ya.ru';
 const OFFER = {
@@ -45,6 +46,19 @@ function fakeApi() {
           return json({ accessToken: token });
         case 'GET /user/profile':
           return json({ profile: { name: 'Тест' } });
+        case 'GET /public/ai-proxy/models':
+          return void Promise.resolve(modelCatalogDelay).then(() =>
+            json({
+              anthropic: [],
+              openai: [
+                { id: 'deepseek-v4-pro', displayName: 'DeepSeek V4 Pro' },
+                { id: 'gpt-6.2-astra', displayName: 'GPT-6.2 Astra' },
+                { id: 'gpt-6.2-sol', displayName: 'GPT-6.2 Sol' },
+                { id: 'gpt-6.1-sol', displayName: 'GPT-6.1 Sol' },
+                { id: 'deepseek-v4.1-flash', displayName: 'DeepSeek V4.1 Flash' },
+              ],
+            }),
+          );
         // Ключей у нового аккаунта нет — появится, когда окно создаст его после начисления.
         case 'GET /public/ai-proxy/api-keys':
           return json({ items: state.key ? [KEY] : [], activeKeysLimit: 10 });
@@ -102,6 +116,7 @@ function fakeApi() {
 
 test.beforeEach(async () => {
   calls = [];
+  modelCatalogDelay = undefined;
   api = fakeApi();
   await new Promise<void>((r) => api.listen(0, '127.0.0.1', r));
   box = makeSandbox({ settings: { enabledAgents: ['claude', 'codex'] } });
@@ -117,6 +132,14 @@ test.afterEach(async () => {
 });
 
 const saved = () => JSON.parse(fs.readFileSync(path.join(box.profile, 'settings.json'), 'utf8')) as { models?: Record<string, string> };
+
+function holdModelCatalog() {
+  let deliver = () => {};
+  modelCatalogDelay = new Promise<void>((resolve) => {
+    deliver = resolve;
+  });
+  return deliver;
+}
 
 test('регистрация → подтверждение почты кодом → стартовый баланс и пробный режим моделей', async () => {
   const p = l.page;
@@ -163,4 +186,93 @@ test('регистрация → подтверждение почты кодо�
       .locator('.panel')
       .first()
       .screenshot({ path: `${process.env.PF_SHOT}-models.png` });
+});
+
+test('модели Codex: новые варианты первыми, модели по подписке отдельной группой', async () => {
+  const p = l.page;
+  const deliverCatalog = holdModelCatalog();
+
+  const planner = p.getByRole('combobox', { name: 'Модель: Планировщик' });
+  const list = p.getByRole('listbox');
+  const codex = list.getByRole('group', { name: 'Модели Codex', exact: true });
+  const paid = list.getByRole('group', { name: 'Только с подпиской PurpleSchool', exact: true });
+  const previous = codex.getByRole('option', { name: /^gpt-6-sol\b/ });
+  let previousActiveId: string;
+  try {
+    await p.getByRole('button', { name: 'Настройки' }).click();
+    await p.getByRole('tab', { name: 'Модели' }).click();
+    await p.getByRole('radiogroup', { name: 'Агент: Планировщик' }).getByRole('radio', { name: 'codex' }).click();
+    await planner.click();
+    const previousIndex = await previous.evaluate((el) => Number(el.getAttribute('data-i')));
+    for (let index = 0; index <= previousIndex; index++) await planner.press('ArrowDown');
+    previousActiveId = await previous.evaluate((el) => el.id);
+    await expect(planner).toHaveAttribute('aria-activedescendant', previousActiveId);
+  } finally {
+    deliverCatalog();
+  }
+  await expect(codex.locator('.dd-opt-label')).toHaveText([
+    'gpt-6.2-sol',
+    'gpt-6.2-astra',
+    'gpt-6.1-terra',
+    'gpt-6.1-sol',
+    'gpt-6-astra',
+    'gpt-6-sol',
+    'gpt-6-luna',
+  ]);
+  await expect(paid.locator('.dd-opt-label')).toHaveText(['deepseek-v4.1-flash', 'deepseek-v4-pro']);
+  const deepseek = paid.getByRole('option', { name: /^deepseek-v4\.1-flash\b/ });
+  await expect(paid.getByText('подписка PurpleSchool', { exact: true })).toHaveCount(0);
+
+  await expect(previous).not.toHaveAttribute('id', previousActiveId);
+  await expect(planner).toHaveAttribute('aria-activedescendant', await previous.evaluate((el) => el.id));
+  await planner.press('Enter');
+  await expect(planner).toHaveValue('gpt-6-sol');
+  await planner.blur();
+  await planner.focus();
+  await expect(previous).toHaveAttribute('aria-selected', 'true');
+  await expect(list).toHaveJSProperty('scrollTop', 0);
+  if (process.env.PF_SHOT) await list.screenshot({ path: `${process.env.PF_SHOT}-codex.png`, animations: 'disabled' });
+
+  await codex.getByRole('option').last().hover();
+  await planner.press('ArrowDown');
+  await expect(planner).toHaveAttribute('aria-activedescendant', await deepseek.evaluate((el) => el.id));
+  await planner.fill('gpt-6.2');
+  await expect(codex.getByRole('option')).toHaveCount(2);
+  await expect(paid).toHaveCount(0);
+  await planner.press('ArrowDown');
+  const astra = codex.getByRole('option', { name: /^gpt-6\.2-astra\b/ });
+  await expect(planner).toHaveAttribute('aria-activedescendant', await astra.evaluate((el) => el.id));
+  await planner.press('Enter');
+  await expect(planner).toHaveValue('gpt-6.2-astra');
+
+  await planner.fill('deepseek');
+  await expect(codex).toHaveCount(0);
+  await expect(paid.getByRole('option')).toHaveCount(2);
+  if (process.env.PF_SHOT) await list.screenshot({ path: `${process.env.PF_SHOT}-subscription.png`, animations: 'disabled' });
+  await planner.press('Enter');
+  await expect(p.getByRole('dialog', { name: 'Модель по подписке PurpleSchool' })).toBeVisible();
+  await p.keyboard.press('Escape');
+  await expect(p.getByRole('dialog', { name: 'Модель по подписке PurpleSchool' })).toBeHidden();
+
+  await planner.fill('gpt-custom');
+  await planner.press('Enter');
+  await expect(planner).toHaveValue('gpt-custom');
+});
+
+test('модель, введённая до загрузки каталога, открывает диалог подписки по Enter', async () => {
+  const p = l.page;
+  const deliverCatalog = holdModelCatalog();
+  const planner = p.getByRole('combobox', { name: 'Модель: Планировщик' });
+  try {
+    await p.getByRole('button', { name: 'Настройки' }).click();
+    await p.getByRole('tab', { name: 'Модели' }).click();
+    await p.getByRole('radiogroup', { name: 'Агент: Планировщик' }).getByRole('radio', { name: 'codex' }).click();
+    await planner.fill('deepseek-v4-pro');
+    await expect(p.getByRole('listbox')).toHaveCount(0);
+  } finally {
+    deliverCatalog();
+  }
+  await expect(p.getByRole('option', { name: /^deepseek-v4-pro\b/ })).toHaveCount(1);
+  await planner.press('Enter');
+  await expect(p.getByRole('dialog', { name: 'Модель по подписке PurpleSchool' })).toBeVisible();
 });

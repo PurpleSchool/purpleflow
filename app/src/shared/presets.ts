@@ -13,7 +13,7 @@ export type Slot = Role | 'visual' | 'manager' | 'scan';
  */
 export const TIERS: Record<AgentKind, Record<Tier, string>> = {
   claude: { low: 'haiku', mid: 'sonnet', high: 'opus', max: 'claude-fable-5-2' },
-  codex: { low: 'gpt-6-luna', mid: 'gpt-6.1-terra', high: 'gpt-6-sol', max: 'gpt-6-astra' },
+  codex: { low: 'gpt-6-luna', mid: 'gpt-6.1-terra', high: 'gpt-6.2-sol', max: 'gpt-6.2-astra' },
   // У opencode ступени выбирает человек из моделей своих провайдеров (opencodeTiers); с AI-прокси по умолчанию — линейка прокси.
   opencode: { low: '', mid: '', high: '', max: '' },
   // Модели agy, которые есть и в AI-прокси PurpleSchool, и в аккаунте Google; суффикс — уровень рассуждений.
@@ -61,6 +61,8 @@ export function presetFromTiers(main: AgentKind, preset: PresetId, t: Tiers): { 
   };
 }
 
+const PREVIOUS_CODEX_TIERS: Tiers = { low: 'gpt-6-luna', mid: 'gpt-6.1-terra', high: 'gpt-6-sol', max: 'gpt-6-astra' };
+
 /**
  * С каким пресетом запущен прогон — для статистики: планировщик, исполнитель и ревьюер на одном claude или codex
  * с моделями пресета. Остальное (opencode, разные агенты, свои модели) — custom.
@@ -71,9 +73,12 @@ export function presetOf(agents: Partial<Record<Role, AgentKind>>, models: Parti
   const roles: Role[] = ['planner', 'executor', 'reviewer'];
   // Пробный режим PurpleSchool: те же модели с префиксом прокси.
   const bare = (m: string | undefined) => (m ?? '').trim().replace(/^purpleflow\//, '');
-  const found = (['economy', 'optimal', 'max'] as PresetId[]).find((id) => {
-    const want = presetFromTiers(main, id, TIERS[main]).models;
-    return roles.every((r) => bare(models[r]) === want[r]);
-  });
+  const tierSets = main === 'codex' ? [TIERS[main], PREVIOUS_CODEX_TIERS] : [TIERS[main]];
+  const found = (['economy', 'optimal', 'max'] as PresetId[]).find((id) =>
+    tierSets.some((tiers) => {
+      const want = presetFromTiers(main, id, tiers).models;
+      return roles.every((r) => bare(models[r]) === want[r]);
+    }),
+  );
   return found ?? 'custom';
 }

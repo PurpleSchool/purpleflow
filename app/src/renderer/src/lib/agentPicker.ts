@@ -1,6 +1,7 @@
 // Общий список «агент · модель» в поле чата: разделы по включённым агентам, поиск и своя модель.
 import type { AgentKind } from '@purpleflow/core';
 import type { DropOption } from '../components/Dropdown';
+import { compareModelReleases, MODEL_SNAPSHOT_DATE } from './models';
 
 export interface PickItem {
   agent: AgentKind;
@@ -78,7 +79,7 @@ export function modelName(id: string): string {
   const parts = id
     .trim()
     .split(/[-_\s/]+/)
-    .filter((p) => p && !DATE.test(p));
+    .filter((p) => p && !MODEL_SNAPSHOT_DATE.test(p));
   const out: string[] = [];
   for (const p of parts) {
     const prev = out[out.length - 1];
@@ -90,14 +91,12 @@ export function modelName(id: string): string {
   return out.join(' ') || id;
 }
 
-const DATE = /^(20\d{2})(\d{2})(\d{2})$/;
-
 /** Версия модели из имени: числа (4-6 → 4.6, v4.1 → 4.1) и дата снимка; псевдоним без версии (opus) — null. */
 function release(id: string): { version: number[]; date: number } | null {
   const version: number[] = [];
   let date = 0;
   for (const part of id.toLowerCase().split(/[-_\s/]+/)) {
-    if (DATE.test(part)) date = Number(part);
+    if (MODEL_SNAPSHOT_DATE.test(part)) date = Number(part);
     else if (/^v?\d+(\.\d+)*$/.test(part)) version.push(...part.replace(/^v/, '').split('.').map(Number));
     else if (/^\D+\d+(\.\d+)*$/.test(part)) version.push(...part.replace(/^\D+/, '').split('.').map(Number));
   }
@@ -112,11 +111,7 @@ export function newestFirst(a: { value: string }, b: { value: string }): number 
   const x = release(a.value);
   const y = release(b.value);
   if (!x || !y) return x ? 1 : y ? -1 : 0;
-  for (let i = 0; i < Math.max(x.version.length, y.version.length); i++) {
-    const d = (y.version[i] ?? 0) - (x.version[i] ?? 0);
-    if (d) return d;
-  }
-  return y.date - x.date;
+  return compareModelReleases(x, y);
 }
 
 /** Псевдоним семейства (opus, sonnet), у которого в списке есть конкретная версия, — дубль, его не показываем. */
