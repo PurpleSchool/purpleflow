@@ -19,6 +19,7 @@ import { agentTime, ms } from '../../lib/clock';
 import { onPrRefreshed } from '../../components/PrPane';
 import { Select } from '../../components/Dropdown';
 import { Button } from '../../components/ui';
+import { DeleteRunPrompt } from '../../components/DeleteRunPrompt';
 import { tokens, usageTotal, when } from '../../lib/format';
 import { Lightbox } from './views/VisualView';
 import { bridge, cleanErr } from '../../lib/api';
@@ -27,58 +28,12 @@ import { PLANS_URL } from '../../lib/trial';
 import { isBalanceError } from './util';
 
 /** Удаление прогона с подтверждением: worktree и данные приложения, ветка — по выбору. */
-export function DeleteRun({ run, runId }: { run: RunFile; runId: string }) {
+export function DeleteRun({ run }: { run: RunFile }) {
   const [open, setOpen] = useState(false);
-  const [withBranch, setWithBranch] = useState(Boolean(run.merged) || run.status === 'cancelled');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const remove = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      await bridge.core.dispatch({ type: 'run.delete', runId, deleteBranch: withBranch });
-    } catch (e) {
-      setError(cleanErr(e));
-      setBusy(false);
-    }
-  };
   return (
     <div className="delete-run">
       <Button tone="quiet" icon={<Trash2 size={16} />} title="Удалить прогон" onClick={() => setOpen(!open)} />
-      {open && (
-        <>
-          <div className="pop-backdrop" onClick={() => !busy && setOpen(false)} />
-          <div className="pop delete-pop" role="dialog" aria-label="Удалить прогон">
-            <strong>Удалить прогон?</strong>
-            <p>
-              {run.status === 'running'
-                ? 'Прогон ещё идёт — он будет остановлен. '
-                : run.status === 'waiting'
-                  ? 'Прогон ждёт вашего решения — он будет закрыт без него. '
-                  : ''}
-              {run.workspace === 'branch'
-                ? 'Удалятся лог, скриншоты и запись в истории. Файлы проекта не трогаем.'
-                : 'Удалятся рабочая копия прогона (worktree), лог, скриншоты и запись в истории. Ваш проект не изменится.'}
-            </p>
-            <label className="check">
-              <input type="checkbox" checked={withBranch} onChange={(e) => setWithBranch(e.target.checked)} />
-              <span>
-                Удалить и ветку <code>{run.branch}</code>
-                {run.merged ? ' (уже влита)' : run.commit ? ' — в ней коммит с результатом' : ''}
-              </span>
-            </label>
-            {error && <p className="pop-error">{error}</p>}
-            <div className="pop-actions">
-              <Button tone="quiet" disabled={busy} onClick={() => setOpen(false)}>
-                Отмена
-              </Button>
-              <Button tone="danger" icon={<Trash2 size={14} />} busy={busy} onClick={() => void remove()}>
-                Удалить
-              </Button>
-            </div>
-          </div>
-        </>
-      )}
+      <DeleteRunPrompt run={run} open={open} onClose={() => setOpen(false)} />
     </div>
   );
 }

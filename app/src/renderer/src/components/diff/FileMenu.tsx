@@ -1,5 +1,5 @@
 // Меню файла по правой кнопке в списке изменений: действия git и прочее. Опасное — в два нажатия.
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 export interface FileMenuItem {
@@ -20,16 +20,24 @@ export function FileMenu({
   title,
   items,
   onClose,
+  returnFocus,
+  className = '',
 }: {
   at: { x: number; y: number };
   title: string;
   items: FileMenuItem[];
   onClose: () => void;
+  returnFocus?: HTMLElement;
+  className?: string;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [asking, setAsking] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [pos, setPos] = useState(at);
+  const close = useCallback(() => {
+    if (box.current?.contains(document.activeElement)) returnFocus?.focus();
+    onClose();
+  }, [onClose, returnFocus]);
   // У края окна меню не должно уходить за экран.
   useLayoutEffect(() => {
     const el = box.current;
@@ -38,14 +46,21 @@ export function FileMenu({
     setPos({ x: Math.max(8, Math.min(at.x, innerWidth - r.width - 8)), y: Math.max(8, Math.min(at.y, innerHeight - r.height - 8)) });
   }, [at.x, at.y]);
   useEffect(() => {
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' || (e.key === 'Tab' && returnFocus)) close();
+    };
+    const focus = (e: FocusEvent) => {
+      if (e.target instanceof Node && !box.current?.contains(e.target)) onClose();
+    };
     window.addEventListener('keydown', key);
     window.addEventListener('blur', onClose);
+    if (returnFocus) document.addEventListener('focusin', focus);
     return () => {
       window.removeEventListener('keydown', key);
       window.removeEventListener('blur', onClose);
+      if (returnFocus) document.removeEventListener('focusin', focus);
     };
-  }, [onClose]);
+  }, [close, onClose, returnFocus]);
   useEffect(() => box.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus(), []);
 
   const press = async (it: FileMenuItem) => {
@@ -58,7 +73,7 @@ export function FileMenu({
       await it.run();
     } finally {
       setBusy(null);
-      onClose();
+      close();
     }
   };
 
@@ -66,13 +81,19 @@ export function FileMenu({
     <>
       <div
         className="side-create-scrim file-menu-scrim"
-        onClick={onClose}
+        onClick={close}
         onContextMenu={(e) => {
           e.preventDefault();
-          onClose();
+          close();
         }}
       />
-      <div ref={box} className="side-create-menu file-menu" role="menu" aria-label={title} style={{ left: pos.x, top: pos.y }}>
+      <div
+        ref={box}
+        className={`side-create-menu file-menu ${className}`}
+        role="menu"
+        aria-label={title}
+        style={{ left: pos.x, top: pos.y }}
+      >
         <div className="file-menu-title" title={title}>
           {title}
         </div>
@@ -83,6 +104,9 @@ export function FileMenu({
             role="menuitem"
             className={`${it.danger ? 'is-danger' : ''} ${asking === it.id ? 'is-asking' : ''}`}
             disabled={it.disabled || busy !== null}
+            onKeyDown={(e) => {
+              if (it.confirm && e.key === 'Enter' && e.repeat) e.preventDefault();
+            }}
             onClick={() => void press(it)}
           >
             {it.icon}

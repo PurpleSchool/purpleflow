@@ -59,6 +59,62 @@ test('быстрая правка: от задачи до коммита в ве
   expect(box.calls().some((c) => c.prompt.includes('Добавь функцию mul'))).toBe(true);
 });
 
+test('история: меню задачи подтверждает удаление отдельно от ветки', async () => {
+  const { page } = l;
+  const title = 'Добавь функцию mul в src/math.js';
+  await startRun(page, 'Быстрая правка', title);
+  await accept(page).click();
+  await expect.poll(() => resultOnBranch().math).toContain('mul');
+  const { branch } = resultOnBranch();
+  const history = page.getByRole('navigation', { name: 'История' });
+  const row = history.getByRole('button', { name: new RegExp(title, 'i') });
+  await page.getByRole('button', { name: 'Главная', exact: true }).click();
+  const home = page.getByRole('heading', { name: 'Что делаем?' });
+  const menu = page.getByRole('menu', { name: title });
+  const item = menu.getByRole('menuitem', { name: 'Удалить', exact: true });
+
+  await row.click({ button: 'right' });
+  await expect(item).toBeFocused();
+  await expect(home).toBeVisible();
+  if (process.env.PURPLEFLOW_SHOTS) {
+    await page.screenshot({
+      path: path.join(box.root, '..', 'pf-history-menu.png'),
+      clip: { x: 0, y: 0, width: 410, height: 340 },
+      animations: 'disabled',
+    });
+  }
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await expect(row).toBeFocused();
+
+  await row.press('Shift+F10');
+  await item.click();
+  const dialog = page.getByRole('dialog', { name: 'Удалить прогон' });
+  await expect(dialog.getByRole('checkbox', { name: /Удалить и ветку/ })).not.toBeChecked();
+  if (process.env.PURPLEFLOW_SHOTS) {
+    await dialog.screenshot({ path: path.join(box.root, '..', 'pf-history-confirm.png'), animations: 'disabled' });
+  }
+  await dialog.getByRole('button', { name: 'Отмена' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(row).toBeFocused();
+
+  await row.press('Shift+F10');
+  await item.click();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Control+b');
+  await expect(history).toBeHidden();
+  await page.keyboard.press('Control+b');
+  await expect(row).toBeVisible();
+  await expect(dialog).toBeHidden();
+
+  await row.click({ button: 'right' });
+  await item.click();
+  await dialog.getByRole('button', { name: 'Удалить', exact: true }).click();
+  await expect(row).toBeHidden();
+  await expect(home).toBeVisible();
+  expect(box.git('branch', '--list', branch, '--format=%(refname:short)')).toBe(branch);
+});
+
 test('быстрые повторные сочетания запускают только один прогон', async () => {
   const { page } = l;
   const task = page.locator('#task');

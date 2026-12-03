@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import {
   Bug,
   CalendarDays,
@@ -17,22 +17,25 @@ import {
   Rocket,
   Search,
   Settings,
+  Trash2,
   Workflow,
   X,
 } from 'lucide-react';
-import type { ChatSummary, ProjectListItem, RunSummary } from '@purpleflow/core';
+import type { ChatSummary, ProjectListItem, RunFile, RunSummary } from '@purpleflow/core';
 import { useActions, useStore } from '../lib/store';
 import { shortPath, when } from '../lib/format';
 import { MODES } from '../lib/stages';
 import { shownTools } from '../lib/tools';
 import { LimitBars } from './LimitBars';
-import { bridge } from '../lib/api';
+import { bridge, cleanErr } from '../lib/api';
 import { openWhatsNew, useUpdateState } from '../lib/update';
 import { recentProjects } from '../lib/recentProjects';
 import { UpdateButton, updatePending } from './WhatsNew';
 import { PillTabs } from './PillTabs';
 import { ChatTitleText } from './ChatTitle';
 import { Select } from './Dropdown';
+import { FileMenu } from './diff/FileMenu';
+import { DeleteRunPrompt } from './DeleteRunPrompt';
 
 const STATUS_WORD: Record<RunSummary['status'], string> = {
   queued: 'в очереди',
@@ -53,6 +56,29 @@ const EMPTY: Record<Filter, string> = {
 };
 
 type Item = { kind: 'run'; at: string; run: RunSummary } | { kind: 'chat'; at: string; chat: ChatSummary };
+
+type HistoryTarget = { kind: Item['kind']; id: string; title: string };
+type HistoryMenu = HistoryTarget & { at: { x: number; y: number }; trigger: HTMLButtonElement };
+type HistoryOverlay = { menu: HistoryMenu; menuKey: number } | { run: RunFile; trigger: HTMLButtonElement } | { error: string };
+type OpenHistoryMenu = (menu: HistoryMenu) => void;
+
+function historyMenuHandlers(
+  target: HistoryTarget,
+  open: OpenHistoryMenu,
+): Pick<ButtonHTMLAttributes<HTMLButtonElement>, 'onContextMenu' | 'onKeyDown'> {
+  return {
+    onContextMenu: (e) => {
+      e.preventDefault();
+      open({ ...target, trigger: e.currentTarget, at: { x: e.clientX, y: e.clientY } });
+    },
+    onKeyDown: (e) => {
+      if (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10')) return;
+      e.preventDefault();
+      const { left, bottom } = e.currentTarget.getBoundingClientRect();
+      open({ ...target, trigger: e.currentTarget, at: { x: left, y: bottom } });
+    },
+  };
+}
 
 type GroupBy = 'date' | 'project';
 const GROUP_KEY = 'purpleflow.sideGroupBy';
@@ -300,6 +326,12 @@ export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
   }, [state.runs, state.chats, waiting]);
   const toggleTitle = `${collapsed ? 'Показать' : 'Скрыть'} панель (${bridge.platform === 'darwin' ? '⌘' : 'Ctrl+'}B)`;
   const [menu, setMenu] = useState(false);
+  const [historyOverlay, setHistoryOverlay] = useState<HistoryOverlay | null>(null);
+  const historyMenuKey = useRef(0);
+  const openHistoryMenu = useCallback((entry: HistoryMenu) => {
+    setHistoryOverlay({ menu: entry, menuKey: ++historyMenuKey.current });
+  }, []);
+  if (collapsed && historyOverlay) setHistoryOverlay(null);
   const create = (kind: 'task' | 'chat' | 'design') => {
     setMenu(false);
     go(kind === 'task' ? { name: 'new' } : kind === 'design' ? { name: 'design' } : { name: 'chat' });
@@ -542,6 +574,11 @@ export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
         )}
       </div>
 
+      {historyOverlay && 'error' in historyOverlay && (
+        <p className="side-empty pop-error" role="alert">
+          {historyOverlay.error}
+        </p>
+      )}
       <nav className="side-list tab-enter" key={filter} aria-label="История">
         {!state.runsLoaded && (
           <div className="side-loading" aria-busy="true">
@@ -578,6 +615,7 @@ export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
                   r={it.run}
                   on={v.name === 'run' && v.runId === it.run.id}
                   sub={groupBy === 'project' ? when(it.at) : undefined}
+                  openMenu={openHistoryMenu}
                 />
               ) : (
                 <ChatRow
@@ -585,6 +623,7 @@ export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
                   c={it.chat}
                   on={(v.name === 'chat' || v.name === 'design') && v.chatId === it.chat.id}
                   sub={groupBy === 'project' ? when(it.at) : undefined}
+                  openMenu={openHistoryMenu}
                 />
               ),
             )}
@@ -592,6 +631,49 @@ export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
         ))}
         {total > limit && <div ref={more} className="side-more" aria-hidden />}
       </nav>
+      {historyOverlay && 'menu' in historyOverlay && (
+        <FileMenu
+          key={historyOverlay.menuKey}
+          at={historyOverlay.menu.at}
+          title={historyOverlay.menu.title}
+          className="history-menu"
+          returnFocus={historyOverlay.menu.trigger}
+          onClose={() => setHistoryOverlay((current) => (current === historyOverlay ? null : current))}
+          items={[
+            {
+              id: 'delete',
+              label: 'Удалить',
+              danger: true,
+              icon: <Trash2 size={15} />,
+              confirm: historyOverlay.menu.kind === 'chat' ? 'Удалить чат?' : undefined,
+              run: async () => {
+                const { kind, id, trigger } = historyOverlay.menu;
+                try {
+                  if (kind === 'chat') {
+                    await bridge.core.deleteChat(id);
+                  } else {
+                    const run = await bridge.core.getRun(id);
+                    if (!run) throw new Error('Прогон не найден');
+                    setHistoryOverlay((current) => (current === historyOverlay ? { run, trigger } : current));
+                  }
+                } catch (e) {
+                  setHistoryOverlay((current) => (current === historyOverlay ? { error: cleanErr(e) } : current));
+                }
+              },
+            },
+          ]}
+        />
+      )}
+      {historyOverlay && 'run' in historyOverlay && (
+        <DeleteRunPrompt
+          run={historyOverlay.run}
+          modal
+          onClose={() => {
+            setHistoryOverlay((current) => (current === historyOverlay ? null : current));
+            historyOverlay.trigger.focus();
+          }}
+        />
+      )}
 
       <div className="side-bottom">
         {noProjects && (
@@ -644,7 +726,7 @@ export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
 
 /** Прогон задачи: иконка flow, цвет — статус. */
 /** sub — подпись под названием вместо проекта: в группах по проектам там дата. */
-const RunRow = memo(function RunRow({ r, on, sub }: { r: RunSummary; on: boolean; sub?: string }) {
+const RunRow = memo(function RunRow({ r, on, sub, openMenu }: { r: RunSummary; on: boolean; sub?: string; openMenu: OpenHistoryMenu }) {
   const { go } = useActions();
   return (
     <button
@@ -654,6 +736,7 @@ const RunRow = memo(function RunRow({ r, on, sub }: { r: RunSummary; on: boolean
         r.missing ? `run.json не найден: ${r.runJsonPath}` : `Задача · ${r.title}\n${shortPath(r.projectPath)} · ${STATUS_WORD[r.status]}`
       }
       onClick={() => go({ name: 'run', runId: r.id })}
+      {...(!r.missing && historyMenuHandlers({ kind: 'run', id: r.id, title: r.title }, openMenu))}
     >
       <span className="side-kind is-run" aria-label={`Задача · ${STATUS_WORD[r.status]}`}>
         <Workflow size={13} />
@@ -670,7 +753,7 @@ const RunRow = memo(function RunRow({ r, on, sub }: { r: RunSummary; on: boolean
   );
 });
 
-const ChatRow = memo(function ChatRow({ c, on, sub }: { c: ChatSummary; on: boolean; sub?: string }) {
+const ChatRow = memo(function ChatRow({ c, on, sub, openMenu }: { c: ChatSummary; on: boolean; sub?: string; openMenu: OpenHistoryMenu }) {
   const { go } = useActions();
   // Сессия дизайна — тоже чат, но с макетом: свой значок, подпись и экран.
   const kind = c.design ? 'Дизайн' : 'Чат';
@@ -679,6 +762,7 @@ const ChatRow = memo(function ChatRow({ c, on, sub }: { c: ChatSummary; on: bool
       className={`side-run side-chat-row ${c.design ? 'is-design' : ''} ${c.busy ? 'st-running' : c.last === 'error' ? 'st-stopped' : c.last === 'ok' ? 'st-finished' : 'st-new'} ${on ? 'is-on' : ''}`}
       title={`${kind} · ${c.title}\n${c.design ? shortPath(c.design.file) : c.projectPath ? shortPath(c.projectPath) : 'без проекта'}`}
       onClick={() => go(c.design ? { name: 'design', chatId: c.id } : { name: 'chat', chatId: c.id })}
+      {...(!c.design && historyMenuHandlers({ kind: 'chat', id: c.id, title: c.title }, openMenu))}
     >
       <span
         className="side-kind is-chat"

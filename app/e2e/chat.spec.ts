@@ -942,6 +942,55 @@ test('боковая панель: «Все · Чаты · Задачи» фил
   }
 });
 
+test('история: удалить выбранный чат после подтверждения в меню', async () => {
+  const box = makeSandbox();
+  const dir = path.join(box.profile, 'data', 'chats');
+  fs.mkdirSync(dir, { recursive: true });
+  const at = new Date().toISOString();
+  for (const [id, title] of [
+    ['keep', 'Открытый чат'],
+    ['remove', 'Чат для удаления'],
+  ]) {
+    const chat = { id, title, agent: 'claude', model: '', edits: false, createdAt: at, updatedAt: at, messages: [] };
+    fs.writeFileSync(path.join(dir, `${id}.json`), JSON.stringify(chat));
+  }
+  const l = await launch(box);
+  const { page } = l;
+  try {
+    const history = page.getByRole('navigation', { name: 'История' });
+    const keep = history.getByRole('button', { name: /Открытый чат/ });
+    const remove = history.getByRole('button', { name: /Чат для удаления/ });
+    const menu = page.getByRole('menu', { name: 'Чат для удаления' });
+    await keep.click();
+    await expect(keep).toHaveClass(/is-on/);
+    await remove.click({ button: 'right' });
+    const item = menu.getByRole('menuitem', { name: 'Удалить', exact: true });
+    await expect(item).toBeFocused();
+    const confirm = menu.getByRole('menuitem', { name: 'Удалить чат?' });
+    await page.keyboard.down('Enter');
+    await expect(confirm).toBeFocused();
+    await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
+    await expect(confirm).toBeFocused();
+    await expect(remove).toBeVisible();
+    await expect(keep).toHaveClass(/is-on/);
+    await page.keyboard.press('Tab');
+    await expect(menu).toBeHidden();
+
+    await remove.click({ button: 'right' });
+    await item.click();
+    await confirm.click();
+    await expect(remove).toBeHidden();
+    await expect(keep).toHaveClass(/is-on/);
+    expect(fs.existsSync(path.join(dir, 'remove.json'))).toBe(false);
+    expect(fs.existsSync(path.join(dir, 'keep.json'))).toBe(true);
+    expect(l.errors).toEqual([]);
+  } finally {
+    await quit(l);
+    box.cleanup();
+  }
+});
+
 test('боковая панель: группировка по дате или по проектам, длинная история подгружается при прокрутке', async () => {
   const box = makeSandbox();
   // 130 чатов: 30 сегодня в проекте demo, остальные — раньше и без проекта.

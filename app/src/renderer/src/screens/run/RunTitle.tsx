@@ -87,7 +87,7 @@ export function RunTitle({
           title={run.workspace === 'branch' ? 'Открыть папку проекта' : 'Открыть worktree'}
           onClick={() => void bridge.openPath(run.worktreePath)}
         />
-        <DeleteRun run={run} runId={runId} />
+        <DeleteRun run={run} />
         {(resumable || run.status === 'queued') && !gate && (
           <Button
             tone="ghost"
