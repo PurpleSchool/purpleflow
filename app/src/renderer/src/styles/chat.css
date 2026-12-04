@@ -4148,3 +4148,11 @@ html {
   font-size: var(--fs-12);
   color: var(--text-3);
 }
+
+.chat-compose-end .improve-prompt:enabled {
+  color: var(--accent-hi);
+  background: var(--accent-wash);
+}
+.chat-compose-end .improve-prompt:disabled {
+  opacity: 0.45;
+}

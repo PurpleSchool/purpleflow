@@ -82,6 +82,7 @@ export interface CoreApi {
   getProjectConfig(dir: string): Promise<ProjectConfig | null>;
   /** Лимиты Claude и Codex для подвала боковой панели. */
   getLimits(): Promise<LimitsSnapshot>;
+  improvePrompt(draft: string): Promise<string>;
   suggestMode(task: string): Promise<ModeSuggestion>;
   getVisualShot(id: string, file: string): Promise<string | null>;
   /** Проверка команд без запуска: скрипты npm/pnpm/yarn есть в package.json нужной папки. */

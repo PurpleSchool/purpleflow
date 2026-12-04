@@ -213,18 +213,18 @@ html[data-material='vibrancy'],
 html[data-material='acrylic'],
 html[data-material='none'] {
   /* --bg-3 здесь полупрозрачный, а размытие над прокручиваемой лентой Chromium не применяет: текст под списком просвечивал бы. */
-  --pop-bg: #1b1b1d;
+  --pop-bg: color-mix(in srgb, #1b1b1d, #1c1d20 var(--black-theme-weight));
   /* Три уровня вместо шести оттенков: основа — фон окна; плашка — на шаг темнее (карточки, поля, утопленные зоны,
      полоса значков, поле ввода чата); контрол — светлый слой: наведение, выбранное, активная таблетка.
      Глубже плашки — только код и терминал (--bg-0). */
-  --bg-0: rgba(0, 0, 0, 0.38);
-  --bg-1: rgba(8, 9, 11, 0.34);
-  --bg-2: rgba(8, 9, 11, 0.34);
-  --bg-3: rgba(8, 9, 11, 0.34);
-  --bg-4: rgba(255, 255, 255, 0.055);
-  --bg-5: rgba(255, 255, 255, 0.09);
+  --bg-0: color-mix(in srgb, rgba(0, 0, 0, 0.38), #030304 var(--black-theme-weight));
+  --bg-1: color-mix(in srgb, rgba(8, 9, 11, 0.34), rgba(255, 255, 255, 0.05) var(--black-theme-weight));
+  --bg-2: color-mix(in srgb, rgba(8, 9, 11, 0.34), rgba(255, 255, 255, 0.05) var(--black-theme-weight));
+  --bg-3: color-mix(in srgb, rgba(8, 9, 11, 0.34), rgba(255, 255, 255, 0.05) var(--black-theme-weight));
+  --bg-4: color-mix(in srgb, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.09) var(--black-theme-weight));
+  --bg-5: color-mix(in srgb, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.13) var(--black-theme-weight));
   /* Плашка внутри плашки — лёгкий слой, а не ещё один такой же тёмный: вложенность не копит оттенки. */
-  --bg-inset: rgba(0, 0, 0, 0.16);
+  --bg-inset: color-mix(in srgb, rgba(0, 0, 0, 0.16), rgba(255, 255, 255, 0.035) var(--black-theme-weight));
 }
 
 /* Терминал: xterm меряет родителя без padding — отступы у внешней обёртки */
@@ -536,17 +536,26 @@ html[data-material] .tab.is-on {
   transition: height 0.12s var(--ease);
 }
 
-/* «Чёрный»: темнее фона уже некуда — плашки, поля и выбранное не темнее, а светлее фона.
-   Терминал и код остаются глубже. Стоит после правил прозрачности, чтобы их перекрыть. */
+/* Один переход для всех поверхностей, включая вложенные поля. */
+@property --black-theme-weight {
+  syntax: '<percentage>';
+  inherits: true;
+  initial-value: 0%;
+}
 html[data-theme='black'] {
-  --pop-bg: #1c1d20;
-  --bg-0: #030304;
-  --bg-1: rgba(255, 255, 255, 0.05);
-  --bg-2: rgba(255, 255, 255, 0.05);
-  --bg-3: rgba(255, 255, 255, 0.05);
-  --bg-4: rgba(255, 255, 255, 0.09);
-  --bg-5: rgba(255, 255, 255, 0.13);
-  --bg-inset: rgba(255, 255, 255, 0.035);
+  --black-theme-weight: 100%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html[data-material] {
+    transition: --black-theme-weight 0.4s var(--ease);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-material='none'] body,
+  html[data-material='vibrancy'] .app,
+  html[data-material='acrylic'] .app {
+    transition: none;
+  }
 }
 
 /* Выбор цвета фона в настройках */

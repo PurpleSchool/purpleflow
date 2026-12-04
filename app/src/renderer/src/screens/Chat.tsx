@@ -1,5 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import {
+  WandSparkles,
+  Undo2,
   ArrowUp,
   CornerDownLeft,
   PenTool,
@@ -73,6 +75,7 @@ interface Picked {
  * Живёт, пока открыто окно: вложения — это файлы в памяти. Текст ещё и в localStorage — переживает перезапуск.
  */
 interface ComposeDraft {
+  original: string | null;
   text: string;
   files: Picked[];
   gen: GenMode | null;
@@ -147,6 +150,16 @@ export function ChatScreen({
   }));
   const [projects, setProjects] = useState<ProjectListItem[]>([]);
   const [text, setText] = useState(initialText ?? '');
+  const [improving, setImproving] = useState(false);
+  const [original, setOriginal] = useState<string | null>(null);
+  const revision = useRef(0);
+  useLayoutEffect(() => {
+    revision.current++;
+    setImproving(false);
+  }, [text, chatId]);
+  useLayoutEffect(() => {
+    if (!text.trim()) setOriginal(null);
+  }, [text]);
   const [files, setFiles] = useState<Picked[]>([]);
   const sentNew = useRef(false);
   /** Папки для контекста нового чата — до первого сообщения чата ещё нет, они уйдут в createChat. */
@@ -461,7 +474,10 @@ export function ChatScreen({
     } catch (e) {
       setError(cleanErr(e));
       if (override === undefined) {
-        setText((cur) => (cur.trim() ? cur : sentText));
+        if (!liveDraft.current.text.trim()) {
+          setText(sentText);
+          setOriginal(original);
+        }
         setFiles((cur) => (cur.length ? cur : sentFiles));
         setGen((cur) => cur ?? sentGen);
       }
@@ -571,8 +587,8 @@ export function ChatScreen({
   };
   // Черновик поля — свой у каждого чата (см. composeDrafts). Лента без поля («Дизайн» слева) его не трогает.
   const draftKey = chatId ?? 'new';
-  const liveDraft = useRef<ComposeDraft>({ text, files, gen });
-  liveDraft.current = { text, files, gen, ...(chatId ? {} : { draft, dirs: draftDirs }) };
+  const liveDraft = useRef<ComposeDraft>({ text, original, files, gen });
+  liveDraft.current = { text, original, files, gen, ...(chatId ? {} : { draft, dirs: draftDirs }) };
   const firstDraft = useRef(true);
   /** Набранное — в localStorage сразу (переживает перезапуск, а не только переход в другой чат). */
   useEffect(() => {
@@ -588,6 +604,7 @@ export function ChatScreen({
     const storedText = storedTexts()[draftKey];
     // Текст, с которым чат открыли нарочно (initialText), важнее отложенного.
     if (!(first && initialText)) {
+      setOriginal(saved?.original ?? null);
       setText(saved?.text ?? storedText ?? '');
       setFiles(saved?.files ?? []);
       setGen(saved?.gen ?? null);
@@ -607,6 +624,30 @@ export function ChatScreen({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draftKey]);
+  async function improveDraft() {
+    if (original !== null) {
+      setText(original);
+      setOriginal(null);
+      input.current?.focus();
+      return;
+    }
+    const version = revision.current;
+    setImproving(true);
+    setError(null);
+    try {
+      const improved = await bridge.core.improvePrompt(text);
+      if (revision.current !== version) return;
+      setOriginal(text);
+      setText(improved);
+      input.current?.focus();
+    } catch (e) {
+      if (revision.current === version) setError(cleanErr(e));
+    } finally {
+      if (revision.current === version) setImproving(false);
+    }
+  }
+  const improveLabel = improving ? 'Улучшаем запрос…' : original !== null ? 'Вернуть исходный текст' : 'Улучшить запрос';
+
   const mention = useMentions({ text, setText, input, projectPath, onCommand: startGen });
 
   /** Элемент, указанный во вкладке «Браузер»: описание — в поле ввода, курсор — после него, чтобы дописать просьбу. */
@@ -1017,6 +1058,22 @@ export function ChatScreen({
                   />
                 )}
                 <span className="chat-compose-end">
+                  <button
+                    type="button"
+                    className="dictation-btn improve-prompt"
+                    disabled={!text.trim() || improving}
+                    aria-label={improveLabel}
+                    title={improveLabel}
+                    onClick={() => void improveDraft()}
+                  >
+                    {improving ? (
+                      <LoaderCircle size={16} className="spin" />
+                    ) : original !== null ? (
+                      <Undo2 size={16} />
+                    ) : (
+                      <WandSparkles size={16} />
+                    )}
+                  </button>
                   <DictationButton
                     onText={(t) => {
                       const el = input.current;

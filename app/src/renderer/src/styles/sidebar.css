@@ -702,6 +702,7 @@
   box-shadow: 0 0 0 3px var(--err-wash);
 }
 .side-settings {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--s-1);
@@ -711,7 +712,6 @@
   min-width: 0;
 }
 .side-bug {
-  position: relative;
   flex: none;
   display: grid;
   place-items: center;
@@ -728,14 +728,15 @@
   background: var(--bg-4);
   color: var(--text-1);
 }
-/* Подсказка над кнопкой, прижата к её правому краю — не выходит за сайдбар. */
+/* Все подсказки размещаются в пределах строки настроек. */
 .side-tip {
   position: absolute;
   right: 0;
   bottom: calc(100% + 8px);
   z-index: 10;
   width: max-content;
-  max-width: 220px;
+  max-width: min(220px, 100%);
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   gap: 2px;

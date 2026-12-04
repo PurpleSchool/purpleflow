@@ -8,6 +8,33 @@ import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import { launch, makeSandbox, quit, openRepoProject } from './harness';
 
+test('чат: улучшение запроса и возврат исходного текста', async () => {
+  const box = makeSandbox();
+  const l = await launch(box);
+  const { page } = l;
+  try {
+    await page.getByRole('button', { name: 'Создать', exact: true }).click();
+    await page.getByRole('menuitem', { name: /Чат/ }).click();
+    const input = page.locator('.chat-compose textarea');
+    const original = 'хочу чтобы при клике на модель открывался список';
+    await input.fill(original);
+    const improve = page.getByRole('button', { name: 'Улучшить запрос' });
+    await improve.click();
+    await expect(input).toHaveValue('Открой список моделей при клике на поле выбора.');
+    const undo = page.getByRole('button', { name: 'Вернуть исходный текст' });
+    if (process.env.PURPLEFLOW_SHOTS) {
+      await undo.hover();
+      await page.locator('.chat-compose').screenshot({ path: '/tmp/purpleflow-prompt-improved.png' });
+    }
+    await undo.click();
+    await expect(input).toHaveValue(original);
+    if (process.env.PURPLEFLOW_SHOTS) await page.locator('.chat-compose').screenshot({ path: '/tmp/purpleflow-prompt-original.png' });
+  } finally {
+    await quit(l);
+    box.cleanup();
+  }
+});
+
 test('чат: ссылка с параметром сохраняет черновик, ссылка на якорь работает', async () => {
   const box = makeSandbox();
   const l = await launch(box);

@@ -619,6 +619,16 @@ export async function detectCommandsAI(k: Kernel, dir: string): Promise<AiComman
   }
 }
 
+export async function improvePrompt(k: Kernel, draft: string): Promise<string> {
+  const result = await service(k, {
+    prompt: k.prompts.render('improve-prompt.md', { draft }),
+    group: `improve-prompt-${crypto.randomUUID()}`,
+    timeoutMs: 90_000,
+  });
+  if (!result.ok || !result.text.trim()) throw new Error(result.error || 'Не удалось улучшить запрос');
+  return result.text.trim();
+}
+
 /** Режим по тексту задачи — подсказка человеку, решение за ним. */
 export async function suggestMode(k: Kernel, task: string): Promise<ModeSuggestion> {
   const res = await service(k, { prompt: k.prompts.render('suggest-mode.md', { task }), group: `mode-${Date.now()}`, timeoutMs: 90_000 });
