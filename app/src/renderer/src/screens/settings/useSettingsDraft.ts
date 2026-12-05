@@ -1,6 +1,8 @@
-// Черновик настроек, общий для вкладок «Инструменты» и «Модели»: правки копятся здесь и уходят одним «Сохранить».
-import type { AgentKind, ConnectionCheck, Efforts, Models, Role, ToolName } from '@purpleflow/core';
+// В настройках «Инструментов» пути сохраняются кнопкой, а изменения на вкладке «Модели» сразу отправляются на запись.
+import type { AgentKind, ConnectionCheck, Models, ToolName } from '@purpleflow/core';
 import { useEffect, useRef, useState } from 'react';
+import type { PublicSettings, SettingsPatch } from '../../../../shared/ipc';
+import { useToast } from '../../components/Toast';
 import { bridge } from '../../lib/api';
 import { useStore } from '../../lib/store';
 import { restrictAgents } from '../../lib/presets';
@@ -10,20 +12,28 @@ import { setupStep } from '../../lib/setupUsage';
 
 export type SettingsDraft = ReturnType<typeof useSettingsDraft>;
 
+type ModelPatch = Pick<
+  SettingsPatch,
+  'models' | 'efforts' | 'agents' | 'enabledAgents' | 'agentTimeoutMin' | 'testTimeoutMin' | 'maxParallel' | 'userConfig' | 'claudeAuth'
+>;
+
+const emptyModels: Models = { planner: '', executor: '', reviewer: '', visual: '', manager: '', scan: '' };
+const initialAgents: PublicSettings['agents'] = { planner: 'claude', executor: 'claude', reviewer: 'codex' };
+
 export function useSettingsDraft() {
   const { state, saveSettings, refreshTools } = useStore();
   const s = state.settings;
-  const [models, setModels] = useState<Models>({ planner: '', executor: '', reviewer: '', visual: '', manager: '', scan: '' });
-  const [efforts, setEfforts] = useState<Efforts>({});
-  const [agents, setAgents] = useState<Record<Role, AgentKind> & { visual?: AgentKind; manager?: AgentKind; scan?: AgentKind }>({
-    planner: 'claude',
-    executor: 'claude',
-    reviewer: 'codex',
-  });
+  const pendingWrite = useRef<ModelPatch | null>(null);
+  const [pending, setPending] = useState<ModelPatch | null>(null);
+  const [modelSave, setModelSave] = useState<'idle' | 'saving' | 'error'>('idle');
+  const { showToast, dismissToast } = useToast();
+  const models = { ...(s?.models ?? emptyModels), ...pending?.models };
+  const agents = { ...(s?.agents ?? initialAgents), ...pending?.agents };
+  const efforts = { ...s?.efforts, ...pending?.efforts };
+  const agentTimeout = pending?.agentTimeoutMin ?? s?.agentTimeoutMin ?? 30;
+  const testTimeout = pending?.testTimeoutMin ?? s?.testTimeoutMin ?? 10;
+  const parallel = pending?.maxParallel ?? s?.maxParallel ?? 2;
   const [paths, setPaths] = useState<Partial<Record<ToolName, string>>>({});
-  const [agentTimeout, setAgentTimeout] = useState(30);
-  const [testTimeout, setTestTimeout] = useState(10);
-  const [parallel, setParallel] = useState(2);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -31,21 +41,55 @@ export function useSettingsDraft() {
   const [error, setError] = useState<string | null>(null);
   const [savingEnabled, setSavingEnabled] = useState(false);
 
-  const seen = useRef(s);
-  const first = useRef(true);
+  const savedPaths = s?.toolPaths;
+  const seenPaths = useRef<PublicSettings['toolPaths']>(undefined);
   useEffect(() => {
-    if (!s) return;
-    const prev = first.current ? undefined : (seen.current ?? undefined);
-    first.current = false;
-    seen.current = s;
-    setModels((d) => rebase(d, prev?.models, s.models));
-    setAgents((d) => rebase(d, prev?.agents, s.agents));
-    setEfforts((d) => rebase(d, prev?.efforts, s.efforts ?? {}));
-    setPaths((d) => rebase(d, prev?.toolPaths, s.toolPaths));
-    setAgentTimeout((d) => rebase(d, prev?.agentTimeoutMin, s.agentTimeoutMin));
-    setTestTimeout((d) => rebase(d, prev?.testTimeoutMin, s.testTimeoutMin));
-    setParallel((d) => rebase(d, prev ? (prev.maxParallel ?? 2) : undefined, s.maxParallel ?? 2));
-  }, [s]);
+    if (!savedPaths) return;
+    const prev = seenPaths.current;
+    seenPaths.current = savedPaths;
+    setPaths((d) => rebase(d, prev, savedPaths));
+  }, [savedPaths]);
+
+  const saveModels = async (patch: ModelPatch, source: 'field' | 'preset' | 'tools' = 'field') => {
+    // Main пишет настройки синхронно. Каждый запрос включает неподтверждённые правки: следующая запись повторит их даже после ошибки.
+    const prev = pendingWrite.current;
+    const next = {
+      ...prev,
+      ...patch,
+      models: { ...prev?.models, ...patch.models },
+      agents: { ...prev?.agents, ...patch.agents },
+      efforts: { ...prev?.efforts, ...patch.efforts },
+    };
+    pendingWrite.current = next;
+    setPending(next);
+    setModelSave('saving');
+    try {
+      await saveSettings(next);
+      if (pendingWrite.current === next) {
+        pendingWrite.current = null;
+        setPending(null);
+        setModelSave('idle');
+        if (source !== 'tools')
+          showToast({ id: 'model-settings-saved', tone: 'success', title: 'Сохранено', description: 'Настройки моделей' });
+      }
+      return true;
+    } catch {
+      if (pendingWrite.current === next) {
+        // В диалоге и на вкладке инструментов повтор контролирует вызывающий экран.
+        const retry = source === 'field' ? next : prev;
+        pendingWrite.current = retry;
+        setPending(retry);
+        setModelSave(retry ? 'error' : 'idle');
+        dismissToast('model-settings-saved');
+      }
+      return false;
+    }
+  };
+
+  const commitModel = (slot: keyof Models, value: string) => {
+    // Enter подтверждает значение, а затем снимает фокус. Оба события могут прийти до ответа от main.
+    if (value !== (pendingWrite.current?.models?.[slot] ?? s?.models[slot] ?? '')) void saveModels({ models: { [slot]: value } });
+  };
 
   const flashSaved = () => {
     setSaved(true);
@@ -56,17 +100,7 @@ export function useSettingsDraft() {
     setSaving(true);
     setError(null);
     try {
-      // Убранный уровень уходит пустой строкой — иначе слияние в настройках оставило бы старый.
-      const cleared = Object.fromEntries((Object.keys(s?.efforts ?? {}) as Role[]).filter((r) => !efforts[r]).map((r) => [r, '']));
-      await saveSettings({
-        models,
-        efforts: { ...cleared, ...efforts },
-        agents,
-        toolPaths: paths,
-        agentTimeoutMin: agentTimeout,
-        testTimeoutMin: testTimeout,
-        maxParallel: parallel,
-      });
+      await saveSettings({ toolPaths: paths });
       flashSaved();
       await refreshTools();
     } catch (e) {
@@ -108,13 +142,12 @@ export function useSettingsDraft() {
     setSavingEnabled(true);
     setError(null);
     try {
-      setAgents(moved.agents);
-      setModels(moved.models);
-      await saveSettings({ enabledAgents: next, agents: moved.agents, models: moved.models });
-      setChecks(null);
-      flashSaved();
-    } catch (e) {
-      setError((e as Error).message);
+      if (await saveModels({ enabledAgents: next, agents: moved.agents, models: moved.models }, 'tools')) {
+        setChecks(null);
+        flashSaved();
+      } else {
+        setError('Не удалось изменить список агентов');
+      }
     } finally {
       setSavingEnabled(false);
     }
@@ -128,35 +161,32 @@ export function useSettingsDraft() {
   const visualAgent = agents.visual ?? (enabled.includes('claude') ? 'claude' : enabled[0]);
   const managerAgent = agents.manager ?? autoAgent;
   const scanAgent = agents.scan ?? autoAgent;
-  const pickAgent = (id: Role | 'visual' | 'manager' | 'scan', a: AgentKind) => {
+  const pickAgent = (id: keyof Models, a: AgentKind) => {
     const current = id === 'visual' ? visualAgent : id === 'manager' ? managerAgent : id === 'scan' ? scanAgent : agents[id];
     // Менеджер и сканирование без явного выбора — «авто»: нажатие на текущий вариант закрепляет его.
     if (current === a && (id === 'manager' ? agents.manager : id === 'scan' ? agents.scan : true)) return;
-    setAgents({ ...agents, [id]: a });
     // Имя модели одного CLI другому не подходит — сбрасываем на модель по умолчанию.
-    setModels({ ...models, [id]: '' });
+    void saveModels({ agents: { [id]: a }, models: { [id]: '' } });
   };
 
   const allFound = tools && TOOL_NAMES.every((t) => (tools[t].path && !tools[t].error) || !toolNeeded(t, agents, enabled));
 
   return {
     models,
-    setModels,
+    commitModel,
     efforts,
-    setEfforts,
     agents,
-    setAgents,
+    modelSave,
+    claudeAuth: pending?.claudeAuth ?? s?.claudeAuth,
+    saveModels,
     paths,
     setPaths,
     agentTimeout,
-    setAgentTimeout,
     testTimeout,
-    setTestTimeout,
     parallel,
-    setParallel,
+    userConfig: pending?.userConfig ?? s?.userConfig ?? false,
     saving,
     saved,
-    flashSaved,
     error,
     setError,
     save,

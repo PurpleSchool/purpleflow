@@ -12,7 +12,11 @@ import { ComboInput } from './Dropdown';
 import { Button } from './ui';
 import { useDialogClose } from '../lib/useDialogClose';
 
-export function ModelInput({ agent, ...props }: ComponentProps<typeof ComboInput> & { agent?: AgentKind }) {
+export function ModelInput({
+  agent,
+  onCancelEdit,
+  ...props
+}: ComponentProps<typeof ComboInput> & { agent?: AgentKind; onCancelEdit?: () => void }) {
   const { state } = useStore();
   const proxy = state.settings?.proxy;
   const viaProxy = Boolean(proxy?.enabled && proxy.hasKey);
@@ -41,11 +45,13 @@ export function ModelInput({ agent, ...props }: ComponentProps<typeof ComboInput
         {...props}
         options={[...available, ...subscription]}
         onChange={(v) => {
-          if (blocked(v)) setGate(v.trim());
-          else props.onChange(v);
+          if (blocked(v)) {
+            onCancelEdit?.();
+            setGate(v.trim());
+          } else props.onChange(v);
         }}
         onCommit={(v) => {
-          if (!blocked(v)) props.onCommit?.(v);
+          if (!gate && !blocked(v)) props.onCommit?.(v);
         }}
       />
       {needs && (

@@ -1,4 +1,5 @@
 // Вкладка «Модели»: агент и модель для каждой роли, таймауты и параллельные прогоны.
+import type { Models } from '@purpleflow/core';
 import { Brain, ExternalLink, Wand2 } from 'lucide-react';
 import { useState } from 'react';
 import { ModelInput } from '../../components/ModelInput';
@@ -17,22 +18,22 @@ import { AgentSwitch, modelPlaceholder, ROLES } from './parts';
 import type { SettingsDraft } from './useSettingsDraft';
 
 export function ModelsTab({ draft }: { draft: SettingsDraft }) {
-  const { state, saveSettings } = useStore();
+  const { state } = useStore();
   const modelOptions = useModelOptions();
-  const s = state.settings!;
   const tools = state.tools;
   const [quick, setQuick] = useState(false);
+  const [modelText, setModelText] = useState<Partial<Models>>({});
   // Пробный режим: роли только на моделях программы — пресеты и свои модели закрыты до подписки или пакета.
   const trial = useTrialLock();
   const lockedOptions = trial ? trialOptions(['claude', 'codex', 'opencode'], trial) : null;
   const options = lockedOptions ?? modelOptions;
   const {
     models,
-    setModels,
+    commitModel,
     efforts,
-    setEfforts,
     agents,
-    setAgents,
+    saveModels,
+    modelSave,
     pickAgent,
     visualAgent,
     managerAgent,
@@ -40,26 +41,42 @@ export function ModelsTab({ draft }: { draft: SettingsDraft }) {
     claudeFound,
     enabled,
     proxyOn,
-    flashSaved,
     agentTimeout,
-    setAgentTimeout,
     testTimeout,
-    setTestTimeout,
     parallel,
-    setParallel,
   } = draft;
+  const modelField = (slot: keyof Models) => ({
+    value: modelText[slot] ?? models[slot] ?? '',
+    onChange: (value: string) => setModelText((text) => ({ ...text, [slot]: value })),
+    onCancelEdit: () => setModelText((text) => ({ ...text, [slot]: undefined })),
+    onCommit: (value: string) => {
+      setModelText((text) => ({ ...text, [slot]: undefined }));
+      commitModel(slot, value);
+    },
+  });
   return (
     <section className="panel">
       <header className="panel-head">
         <div>
-          <h2>Агенты и модели по ролям</h2>
+          <div className="models-heading">
+            <h2>Агенты и модели по ролям</h2>
+            <span className={`models-save-status is-${modelSave}`} role="status">
+              {modelSave === 'saving' && 'Сохраняем…'}
+              {modelSave === 'error' && 'Не удалось сохранить'}
+            </span>
+            {modelSave === 'error' && (
+              <Button tone="quiet" onClick={() => void saveModels({})}>
+                Повторить
+              </Button>
+            )}
+          </div>
           <p>
             {enabled.length > 1
               ? `Каждую роль может выполнять ${agentList(enabled, 'или')}.`
               : `Все роли выполняет ${enabled[0]} — остальные агенты выключены на вкладке «Инструменты».`}{' '}
             Имя модели передаётся выбранному CLI как есть, пусто — его модель по умолчанию.{' '}
-            {enabled.length > 1 ? `Служебные вызовы (сводка, уроки) — на первом найденном из ${agentList(enabled)}. ` : ''}Новые настройки
-            действуют на прогоны, запущенные после сохранения.
+            {enabled.length > 1 ? `Служебные вызовы (сводка, уроки) — на первом найденном из ${agentList(enabled)}. ` : ''}Изменения
+            применяются к новым прогонам.
           </p>
         </div>
         <Button
@@ -85,12 +102,7 @@ export function ModelsTab({ draft }: { draft: SettingsDraft }) {
           proxy={proxyOn}
           initialMain={agents.executor}
           onClose={() => setQuick(false)}
-          onApply={async (v) => {
-            setAgents(v.agents);
-            setModels(v.models);
-            await saveSettings({ agents: v.agents, models: v.models });
-            flashSaved();
-          }}
+          onApply={(plan) => saveModels(plan, 'preset')}
         />
       )}
       <div className="roles">
@@ -118,8 +130,7 @@ export function ModelsTab({ draft }: { draft: SettingsDraft }) {
                 agent={agent}
                 options={options[agent]}
                 placeholder={modelPlaceholder(agent, proxyOn)}
-                value={models[r.id]}
-                onChange={(v) => setModels({ ...models, [r.id]: v })}
+                {...modelField(r.id)}
               />
               {EFFORT_LEVELS[agent].length > 0 && (
                 <Select<string>
@@ -129,7 +140,7 @@ export function ModelsTab({ draft }: { draft: SettingsDraft }) {
                   icon={<Brain size={14} />}
                   value={effortOf(agent, efforts[r.id])}
                   minWidth={280}
-                  onChange={(v) => setEfforts({ ...efforts, [r.id]: v || undefined })}
+                  onChange={(v) => void saveModels({ efforts: { [r.id]: v } })}
                   options={effortOptions(agent)}
                 />
               )}
@@ -165,8 +176,7 @@ export function ModelsTab({ draft }: { draft: SettingsDraft }) {
                 ? `как у исполнителя: ${models.executor}`
                 : modelPlaceholder(visualAgent, proxyOn)
             }
-            value={models.visual ?? ''}
-            onChange={(v) => setModels({ ...models, visual: v })}
+            {...modelField('visual')}
           />
         </div>
         <div className={`role bezel role-${managerAgent}`}>
@@ -192,8 +202,7 @@ export function ModelsTab({ draft }: { draft: SettingsDraft }) {
             agent={managerAgent}
             options={options[managerAgent]}
             placeholder={modelPlaceholder(managerAgent, proxyOn)}
-            value={models.manager ?? ''}
-            onChange={(v) => setModels({ ...models, manager: v })}
+            {...modelField('manager')}
           />
         </div>
         <div className={`role bezel role-${scanAgent}`}>
@@ -220,23 +229,22 @@ export function ModelsTab({ draft }: { draft: SettingsDraft }) {
             agent={scanAgent}
             options={options[scanAgent]}
             placeholder={modelPlaceholder(scanAgent, proxyOn)}
-            value={models.scan ?? ''}
-            onChange={(v) => setModels({ ...models, scan: v })}
+            {...modelField('scan')}
           />
         </div>
       </div>
       <div className="user-config">
         <button
           role="switch"
-          aria-checked={s.userConfig}
-          className={`switch ${s.userConfig ? 'is-on' : ''}`}
-          onClick={() => void saveSettings({ userConfig: !s.userConfig })}
+          aria-checked={draft.userConfig}
+          className={`switch ${draft.userConfig ? 'is-on' : ''}`}
+          onClick={() => void saveModels({ userConfig: !draft.userConfig })}
         >
           <i />
           <span>Мои настройки агентов</span>
         </button>
         <p>
-          {s.userConfig
+          {draft.userConfig
             ? 'Агенты работают с вашими настройками из ~/.claude и ~/.codex: MCP-серверы, скиллы, плагины, CLAUDE.md — как в обычном claude и codex. Хуки claude в прогонах выключены. Файлы настроек PurpleFlow не меняет.'
             : 'Агенты запускаются изолированно: только настройки самого проекта, без ваших MCP-серверов, скиллов, плагинов и хуков. Прогоны повторяемее, но, например, задачу из трекера через MCP агент не прочитает.'}
         </p>
@@ -244,16 +252,16 @@ export function ModelsTab({ draft }: { draft: SettingsDraft }) {
       <div className="user-config">
         <button
           role="switch"
-          aria-checked={s.claudeAuth === 'env'}
-          className={`switch ${s.claudeAuth === 'env' ? 'is-on' : ''}`}
-          onClick={() => void saveSettings({ claudeAuth: s.claudeAuth === 'env' ? 'login' : 'env' })}
+          aria-checked={draft.claudeAuth === 'env'}
+          className={`switch ${draft.claudeAuth === 'env' ? 'is-on' : ''}`}
+          onClick={() => void saveModels({ claudeAuth: draft.claudeAuth === 'env' ? 'login' : 'env' })}
         >
           <i />
           <span>Ключ Claude из окружения</span>
         </button>
         <p>
           {proxyOn ? 'Сейчас claude ходит через прокси PurpleSchool — ключ и адрес из окружения не используются. ' : ''}
-          {s.claudeAuth === 'env'
+          {draft.claudeAuth === 'env'
             ? 'claude берёт ANTHROPIC_API_KEY или ANTHROPIC_AUTH_TOKEN из окружения — для своего ключа API или стороннего Anthropic-совместимого провайдера.'
             : 'claude работает со своим входом в аккаунт; случайный ANTHROPIC_API_KEY из окружения не перекроет его. Если задан ANTHROPIC_BASE_URL стороннего провайдера, ключ из окружения берётся и так; адрес прокси PurpleSchool из шелла — нет: за прокси отвечает настройка в «Аккаунте».'}
         </p>
@@ -263,13 +271,13 @@ export function ModelsTab({ draft }: { draft: SettingsDraft }) {
           label="Агент молчит дольше, мин"
           hint="Столько без вывода — агент считается зависшим и останавливается. Долгую работу не обрывает: после этого времени покажем предупреждение, предел — ×4."
         >
-          <NumberInput min={1} fallback={30} value={agentTimeout} onValue={setAgentTimeout} />
+          <NumberInput min={1} fallback={30} value={agentTimeout} commitOnBlur onValue={(n) => void saveModels({ agentTimeoutMin: n })} />
         </Field>
         <Field label="Таймаут тестов, мин">
-          <NumberInput min={1} fallback={10} value={testTimeout} onValue={setTestTimeout} />
+          <NumberInput min={1} fallback={10} value={testTimeout} commitOnBlur onValue={(n) => void saveModels({ testTimeoutMin: n })} />
         </Field>
         <Field label="Одновременно прогонов" hint="Остальные ждут в очереди. Ожидание вашего решения место не занимает.">
-          <NumberInput min={1} max={8} fallback={2} value={parallel} onValue={setParallel} />
+          <NumberInput min={1} max={8} fallback={2} value={parallel} commitOnBlur onValue={(n) => void saveModels({ maxParallel: n })} />
         </Field>
       </div>
     </section>
@@ -278,7 +286,7 @@ export function ModelsTab({ draft }: { draft: SettingsDraft }) {
 
 /** Плашка пробного режима: какие модели доступны, перевод ролей на них и ссылка на тарифы. */
 function TrialNotice({ trial, draft }: { trial: NonNullable<ReturnType<typeof useTrialLock>>; draft: SettingsDraft }) {
-  const { state, saveSettings } = useStore();
+  const { state } = useStore();
   const s = state.settings!;
   const [busy, setBusy] = useState(false);
   const plan = trialSetup(draft.enabled, s.agents, trial);
@@ -287,10 +295,7 @@ function TrialNotice({ trial, draft }: { trial: NonNullable<ReturnType<typeof us
     if (!plan) return;
     setBusy(true);
     try {
-      draft.setAgents(plan.agents);
-      draft.setModels(plan.models);
-      await saveSettings({ agents: plan.agents, models: plan.models });
-      draft.flashSaved();
+      await draft.saveModels(plan);
     } finally {
       setBusy(false);
     }

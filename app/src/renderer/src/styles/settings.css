@@ -34,6 +34,22 @@
   max-width: 62ch;
   line-height: 1.6;
 }
+.models-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--s-3);
+}
+.models-save-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  font-size: var(--fs-12);
+  color: var(--text-3);
+}
+.models-save-status.is-error {
+  color: var(--err);
+}
 .grid-2 {
   display: grid;
   grid-template-columns: 1fr 1fr;

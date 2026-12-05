@@ -9,6 +9,7 @@
 @import './browser.css';
 @import './sidebar.css';
 @import './overlays.css';
+@import './toast.css';
 @import './projects.css';
 @import './acceptance.css';
 @import './manager.css';

@@ -49,11 +49,12 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
 export function NumberInput({
   value,
   onValue,
+  commitOnBlur = false,
   min,
   max,
   fallback,
   ...rest
-}: NumberRange & { value: number; onValue: (n: number) => void } & Omit<
+}: NumberRange & { value: number; onValue: (n: number) => void; commitOnBlur?: boolean } & Omit<
     InputHTMLAttributes<HTMLInputElement>,
     'value' | 'onChange' | 'min' | 'max' | 'type'
   >) {
@@ -78,8 +79,10 @@ export function NumberInput({
       }}
       onChange={(e) => {
         setText(e.target.value);
-        const n = liveNumber(e.target.value, range);
-        if (n !== null && n !== value) onValue(n);
+        if (!commitOnBlur) {
+          const n = liveNumber(e.target.value, range);
+          if (n !== null && n !== value) onValue(n);
+        }
       }}
       onBlur={(e) => {
         setEditing(false);
@@ -87,6 +90,13 @@ export function NumberInput({
         setText(String(n));
         if (n !== value) onValue(n);
         rest.onBlur?.(e);
+      }}
+      onKeyDown={(e) => {
+        rest.onKeyDown?.(e);
+        if (commitOnBlur && e.key === 'Enter' && !e.defaultPrevented) {
+          e.preventDefault();
+          e.currentTarget.blur();
+        }
       }}
     />
   );

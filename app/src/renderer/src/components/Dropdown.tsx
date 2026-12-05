@@ -341,6 +341,11 @@ export function ComboInput({
   const current = options.find((o) => o.value === value.trim());
   const grouped = options.some((o) => o.group);
   const visible = open && shown.length > 0 && Boolean(pop.container);
+  const showAll = () => {
+    setTyped(false);
+    setActiveValue(grouped ? undefined : current?.value);
+    setOpen(true);
+  };
 
   const pick = (o: DropOption<string>) => {
     setOpen(false);
@@ -371,7 +376,16 @@ export function ComboInput({
   };
 
   return (
-    <div ref={wrap} className={`dd dd-combo ${open ? 'is-open' : ''} ${disabled ? 'is-disabled' : ''} ${className}`}>
+    <div
+      ref={wrap}
+      className={`dd dd-combo ${open ? 'is-open' : ''} ${disabled ? 'is-disabled' : ''} ${className}`}
+      onClick={(event) => {
+        // События вариантов всплывают через React-портал, хотя список находится вне поля.
+        if (disabled || !event.currentTarget.contains(event.target as Node)) return;
+        input.current?.focus();
+        if (!visible) showAll();
+      }}
+    >
       <input
         ref={input}
         className={mono ? 'mono' : ''}
@@ -385,10 +399,9 @@ export function ComboInput({
         aria-expanded={visible}
         aria-controls={visible ? listId : undefined}
         aria-activedescendant={visible && shown[active] ? `${listId}-${active}` : undefined}
-        onFocus={() => {
-          setTyped(false);
-          setActiveValue(grouped ? undefined : options.find((o) => o.value === value)?.value);
-          setOpen(true);
+        onFocus={(event) => {
+          showAll();
+          event.currentTarget.select();
         }}
         onChange={(e) => {
           const text = e.target.value;
@@ -411,12 +424,11 @@ export function ComboInput({
         disabled={disabled}
         aria-label="Показать варианты"
         onMouseDown={(e) => e.preventDefault()}
-        onClick={() => {
-          if (open) setOpen(false);
+        onClick={(event) => {
+          event.stopPropagation();
+          if (visible) setOpen(false);
           else {
-            setTyped(false);
-            if (grouped) setActiveValue(undefined);
-            setOpen(true);
+            showAll();
             input.current?.focus();
           }
         }}

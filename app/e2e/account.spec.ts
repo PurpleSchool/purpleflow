@@ -254,6 +254,11 @@ test('модели Codex: новые варианты первыми, модел
   await p.keyboard.press('Escape');
   await expect(p.getByRole('dialog', { name: 'Модель по подписке PurpleSchool' })).toBeHidden();
 
+  await planner.fill('deepseek-v4.1-flas');
+  await planner.press('h');
+  await p.getByRole('dialog', { name: 'Модель по подписке PurpleSchool' }).getByRole('button', { name: 'Отмена' }).click();
+  await expect(planner).toHaveValue('gpt-6.2-astra');
+
   await planner.fill('gpt-custom');
   await planner.press('Enter');
   await expect(planner).toHaveValue('gpt-custom');

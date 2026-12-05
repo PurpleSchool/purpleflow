@@ -9,6 +9,7 @@ import './styles/app.css';
 import { App } from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { StoreProvider } from './lib/store';
+import { ToastProvider } from './components/Toast';
 import { bridge } from './lib/api';
 
 if (bridge.reportsErrors) initErrorReporting({});
@@ -34,7 +35,9 @@ bridge.onMaterial((m) => (document.documentElement.dataset.material = m));
 createRoot(document.getElementById('root')!).render(
   <ErrorBoundary>
     <StoreProvider>
-      <App />
+      <ToastProvider>
+        <App />
+      </ToastProvider>
     </StoreProvider>
   </ErrorBoundary>,
 );

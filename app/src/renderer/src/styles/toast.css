@@ -1,0 +1,155 @@
+.toast-announcer {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.toast-stack {
+  position: fixed;
+  inset: var(--appbar-h) var(--s-6) auto auto;
+  width: min(256px, calc(100vw - 2 * var(--s-6)));
+  max-height: calc(100dvh - var(--appbar-h) - var(--s-6));
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: visible;
+  background: transparent;
+  color: var(--text-1);
+  list-style: none;
+  pointer-events: none;
+  -webkit-app-region: no-drag;
+}
+.toast-stack:popover-open {
+  display: grid;
+  gap: var(--s-2);
+}
+
+.toast-card {
+  --toast-mark-fill: var(--accent-hi);
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--s-3);
+  overflow: hidden;
+  padding: var(--s-3);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-xl);
+  background: linear-gradient(110deg, color-mix(in srgb, var(--accent) 13%, var(--pop-bg)), var(--pop-bg) 62%);
+  box-shadow:
+    inset 0 1px rgb(255 255 255 / 4%),
+    0 8px 24px rgb(0 0 0 / 30%);
+  pointer-events: auto;
+}
+.toast-card[data-tone='info'] {
+  --toast-mark-fill: var(--run);
+}
+.toast-card[data-tone='warning'] {
+  --toast-mark-fill: var(--wait);
+}
+.toast-card[data-tone='error'] {
+  --toast-mark-fill: var(--err);
+}
+.toast-mark {
+  display: grid;
+  position: relative;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--toast-mark-fill);
+  background: color-mix(in srgb, var(--toast-mark-fill) 12%, transparent);
+}
+.toast-clock {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  transform: rotate(-90deg);
+}
+.toast-copy {
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+.toast-copy strong {
+  font-size: var(--fs-14);
+  font-weight: 600;
+  line-height: 1.35;
+}
+.toast-copy > span {
+  color: var(--text-2);
+  font-size: var(--fs-12);
+  line-height: 1.4;
+}
+.toast-action.btn {
+  margin-top: var(--s-1);
+  color: var(--accent-hi);
+  text-align: left;
+  white-space: normal;
+}
+.toast-close.btn {
+  width: 28px;
+  height: 28px;
+  min-height: 0;
+  padding: 0;
+  justify-content: center;
+  align-self: center;
+  color: var(--text-3);
+}
+.toast-close.btn:is(:hover, :focus-visible) {
+  color: var(--text-1);
+}
+.toast-card[data-closing] {
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .toast-card {
+    transition:
+      opacity 220ms ease-out,
+      transform 220ms var(--ease-soft);
+  }
+  @starting-style {
+    .toast-card {
+      opacity: 0;
+      transform: translateX(14px);
+    }
+  }
+  .toast-glyph path {
+    stroke-dasharray: 1;
+    animation: toast-draw 240ms var(--ease-soft) both;
+  }
+  .toast-clock circle {
+    stroke-dasharray: 100;
+    animation: toast-countdown linear both;
+  }
+  .toast-card[data-paused] .toast-clock circle {
+    animation-play-state: paused;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast-clock {
+    display: none;
+  }
+}
+@keyframes toast-draw {
+  from {
+    opacity: 0;
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes toast-countdown {
+  to {
+    stroke-dashoffset: 100;
+  }
+}

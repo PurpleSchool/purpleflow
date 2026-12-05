@@ -144,12 +144,12 @@ function loadIfReadable(): StoredSettings | undefined {
 export const settingsReadable = () => loadIfReadable() !== undefined;
 
 function persist(s: StoredSettings) {
-  cache = s;
   fs.mkdirSync(path.dirname(file()), { recursive: true });
   // Через временный файл: падение посреди записи не оставит обрезанный JSON.
   const tmp = `${file()}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(s, null, 2));
   fs.renameSync(tmp, file());
+  cache = s;
 }
 
 /** Ключ прокси и токен аккаунта хранятся только зашифрованными через safeStorage (Keychain / DPAPI / libsecret). */

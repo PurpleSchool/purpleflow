@@ -57,7 +57,7 @@ export function QuickSetup({
   /** Включён AI-прокси: opencode получает модели прокси по ступеням. */
   proxy: boolean;
   initialMain: AgentKind;
-  onApply: (v: { agents: Agents; models: Models }) => Promise<void>;
+  onApply: (v: { agents: Agents; models: Models }) => Promise<boolean>;
   onClose: () => void;
 }) {
   const { closing, close: onClose } = useDialogClose(closeNow);
@@ -67,6 +67,7 @@ export function QuickSetup({
     return installed[start] ? start : (enabled.find((a) => installed[a]) ?? start);
   });
   const [preset, setPreset] = useState<PresetId>('optimal');
+  const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [tiers, setTiers] = useState<Tiers>(() => opencodeTiers(proxy));
   const modelOptions = useModelOptions();
@@ -81,8 +82,12 @@ export function QuickSetup({
   const apply = async () => {
     setBusy(true);
     try {
+      setFailed(false);
+      if (!(await onApply(plan))) {
+        setFailed(true);
+        return;
+      }
       if (main === 'opencode') saveOpencodeTiers(tiers);
-      await onApply(plan);
       onClose();
     } finally {
       setBusy(false);
@@ -172,6 +177,11 @@ export function QuickSetup({
           </p>
         </div>
 
+        {failed && (
+          <p role="alert" className="inline-error">
+            Не удалось сохранить настройки. Попробуйте ещё раз.
+          </p>
+        )}
         <footer className="qs-foot">
           <Button tone="quiet" onClick={onClose}>
             Отмена
