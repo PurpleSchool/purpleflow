@@ -536,6 +536,11 @@ input.chat-title:focus {
   flex: none;
   margin-top: 2px;
 }
+/* Ошибки агента бывают длинным JSON без пробелов — переносим где угодно, иначе лента прокручивается вбок (#85). */
+.chat-notice > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .chat-notice.is-warn {
   color: var(--wait);
 }
@@ -560,6 +565,7 @@ input.chat-title:focus {
 .chat-banner-text {
   flex: 1 1 260px;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 .chat-banner strong {
   display: block;
@@ -745,6 +751,7 @@ input.chat-title:focus {
   margin: 0 0 var(--s-2);
   color: var(--err);
   font-size: var(--fs-13);
+  overflow-wrap: anywhere;
 }
 .chat-compose {
   position: relative;

@@ -651,7 +651,8 @@ app.on('web-contents-created', (_e, contents) => {
     };
     // Окно прозрачное (vibrancy), и страница без своего фона просвечивала бы серым — подкладываем фон. Не белый
     // вслепую: у многих сайтов тёмный только body, и белый корень вылезал бы полосой справа под прокруткой. Берём
-    // фон body, нет его — белый. Полоса прокрутки — в стиле PurpleFlow (тонкая, фиолетовая, на прозрачной дорожке),
+    // фон body, нет его — системный Canvas: белый у обычных страниц, но тёмный у тех, что согласны на тёмную схему
+    // (просмотр JSON и текста в Chromium): окно тёмное, текст там белый — на белом его не было видно (#85). Полоса прокрутки — в стиле PurpleFlow (тонкая, фиолетовая, на прозрачной дорожке),
     // поверх стилей сайта: в узком «мобильном» размере широкая системная особенно мешала.
     const style = () => {
       void contents
@@ -669,7 +670,7 @@ app.on('web-contents-created', (_e, contents) => {
   const clear = (c) => !c || c === 'transparent' || /rgba\\([^)]*,\\s*0\\)$/.test(c);
   if (!clear(getComputedStyle(h).backgroundColor)) return;
   const bb = b ? getComputedStyle(b).backgroundColor : '';
-  h.style.setProperty('background-color', clear(bb) ? '#fff' : bb);
+  h.style.setProperty('background-color', clear(bb) ? 'Canvas' : bb);
 })()`,
         )
         .catch(() => {});
