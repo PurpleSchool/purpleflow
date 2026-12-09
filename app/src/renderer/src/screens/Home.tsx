@@ -1,5 +1,6 @@
 // Главный экран: что делаем — чат, задачу через весь конвейер или дизайн. Три большие карточки и «Продолжить».
-import { ArrowRight, ChevronRight, FolderPlus, MessageSquare, PenTool, Workflow } from 'lucide-react';
+// С проектом (клик по проекту в истории) — то же, но всё создаётся в нём, а «Продолжить» — только его записи.
+import { ArrowRight, ChevronRight, FolderGit2, FolderPlus, MessageSquare, PenTool, Workflow, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { when } from '../lib/format';
 import { MODES } from '../lib/stages';
@@ -44,7 +45,9 @@ function Card({
 
 export function HomeScreen() {
   const { state, go } = useStore();
-  const waiting = state.runs.filter((r) => r.status === 'waiting');
+  const project = state.view.name === 'home' ? state.view.project : undefined;
+  const inScope = (p?: string) => !project || p === project;
+  const waiting = state.runs.filter((r) => r.status === 'waiting' && inScope(r.projectPath));
   // «Продолжить» — последние прогоны и чаты вместе, свежие сверху.
   const recent = [
     ...state.runs.map((r) => ({
@@ -66,11 +69,34 @@ export function HomeScreen() {
       titling: c.titling,
     })),
   ]
+    .filter((it) => inScope(it.project))
     .sort((a, b) => b.at.localeCompare(a.at))
-    .slice(0, 3);
+    .slice(0, project ? 5 : 3);
   return (
     <div className="screen home">
       <div className="home-inner">
+        {project && (
+          <nav className="home-scope" aria-label="Проект">
+            <button
+              type="button"
+              className="home-scope-project"
+              title={`${project}\nОткрыть страницу проекта`}
+              onClick={() => go({ name: 'project', path: project })}
+            >
+              <FolderGit2 size={14} aria-hidden />
+              {projectName(project)}
+            </button>
+            <button
+              type="button"
+              className="home-scope-clear"
+              aria-label="Без привязки к проекту"
+              title="Без привязки к проекту"
+              onClick={() => go({ name: 'home' })}
+            >
+              <X size={13} />
+            </button>
+          </nav>
+        )}
         <h1 className="home-title">Что делаем?</h1>
         <div className="home-cards">
           <Card
@@ -79,7 +105,7 @@ export function HomeScreen() {
             desc="Вопросы по коду и небольшие правки — без конвейера, сразу с агентом."
             icon={<MessageSquare size={26} />}
             shortcut="newChat"
-            onOpen={() => go({ name: 'chat' })}
+            onOpen={() => go({ name: 'chat', project })}
           />
           <Card
             kind="task"
@@ -87,7 +113,7 @@ export function HomeScreen() {
             desc="Агенты ведут задачу до готового результата и показывают каждый шаг."
             icon={<Workflow size={26} />}
             shortcut="newTask"
-            onOpen={() => go({ name: 'new' })}
+            onOpen={() => go({ name: 'new', project })}
           />
           <Card
             kind="design"
@@ -95,20 +121,22 @@ export function HomeScreen() {
             desc="Макет на холсте: правите сами или вместе с агентом, потом верстаете по нему."
             icon={<PenTool size={26} />}
             shortcut="newDesign"
-            onOpen={() => go({ name: 'design' })}
+            onOpen={() => go({ name: 'design', project })}
           />
         </div>
         {/* Проект — реже, чем чат и задача: строкой под карточками, открывает мастер «папка → сканирование → готово». */}
-        <button type="button" className="home-project" onClick={() => go({ name: 'addProject' })}>
-          <span className="home-project-icon">
-            <FolderPlus size={16} />
-          </span>
-          <span className="home-project-text">
-            <strong>Новый проект</strong>
-            <span>Папка, сканирование — и можно работать</span>
-          </span>
-          <ArrowRight size={15} className="home-project-go" />
-        </button>
+        {!project && (
+          <button type="button" className="home-project" onClick={() => go({ name: 'addProject' })}>
+            <span className="home-project-icon">
+              <FolderPlus size={16} />
+            </span>
+            <span className="home-project-text">
+              <strong>Новый проект</strong>
+              <span>Папка, сканирование — и можно работать</span>
+            </span>
+            <ArrowRight size={15} className="home-project-go" />
+          </button>
+        )}
         <p className="home-keys">
           <button type="button" className="link" onClick={() => triggerShortcut('palette')}>
             <kbd>{shortcutLabel('palette', bridge.platform === 'darwin')}</kbd> команды и поиск

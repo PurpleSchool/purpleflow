@@ -325,6 +325,72 @@
   color: var(--text-1);
   background: var(--bg-3);
 }
+/* Обычная группа («Сегодня», проект): шеврон сворачивает, подпись — как у h4 групп; по проектам название — ссылка. */
+.side-group-head.side-plain-head {
+  padding: 2px var(--s-3) 2px var(--s-1);
+}
+.side-plain-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.side-plain-toggle,
+.side-plain-title {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 6px;
+  text-align: left;
+  transition: background 0.2s var(--ease);
+}
+.side-plain-toggle {
+  padding-left: 4px;
+}
+.side-plain-title {
+  flex: 0 1 auto;
+}
+.side-plain-chev {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 24px;
+  border-radius: 6px;
+  transition: background 0.2s var(--ease);
+}
+.side-plain-toggle:hover,
+.side-plain-title:hover,
+.side-plain-chev:hover {
+  background: var(--bg-3);
+}
+.side-group-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-3);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+.side-plain-title:hover .side-group-title,
+.side-plain-toggle:hover .side-group-title {
+  color: var(--text-1);
+}
+/* Свёрнутые группы — плотным списком заголовков, без воздуха между разделами. */
+.side-group.is-collapsed + .side-group.is-plain {
+  margin-top: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .side-folder-chev {
+    transition: none;
+  }
+}
 .side-group.is-pinned .side-group-head h4 {
   display: flex;
   align-items: center;

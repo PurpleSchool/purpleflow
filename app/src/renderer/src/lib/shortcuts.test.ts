@@ -81,6 +81,9 @@ test('contextProject: новый чат и задача — в проекте, �
   const chats = [{ id: 'c1', projectPath: '/p/chat' }, { id: 'c2' }];
   const runs = [{ id: 'r1', projectPath: '/p/run' }];
   assert.equal(contextProject({ name: 'project', path: '/p/x' }, chats, runs), '/p/x');
+  // Главная в проекте (клик по проекту в истории): ⌘N открывает чат в нём.
+  assert.equal(contextProject({ name: 'home', project: '/p/h' }, chats, runs), '/p/h');
+  assert.equal(contextProject({ name: 'home' }, chats, runs), undefined);
   assert.equal(contextProject({ name: 'chat', chatId: 'c1' }, chats, runs), '/p/chat');
   assert.equal(contextProject({ name: 'chat', chatId: 'c2' }, chats, runs), undefined);
   assert.equal(contextProject({ name: 'chat', project: '/p/new' }, chats, runs), '/p/new');

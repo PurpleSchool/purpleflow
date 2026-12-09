@@ -1250,7 +1250,7 @@ test('папки и закреплённые: в папку из меню и п�
   }
 });
 
-test('боковая панель: группировка по дате или по проектам, длинная история подгружается при прокрутке', async () => {
+test('боковая панель: группы по дате или по проектам сворачиваются и запоминаются, длинная история подгружается при прокрутке', async () => {
   const box = makeSandbox();
   // 130 чатов: 30 сегодня в проекте demo, остальные — раньше и без проекта.
   const dir = path.join(box.profile, 'data', 'chats');
@@ -1276,19 +1276,26 @@ test('боковая панель: группировка по дате или �
   try {
     const history = page.getByRole('navigation', { name: 'История' });
     const rows = history.locator('.side-chat-row');
-    // Сначала — первые 60 строк; докрутили до низа — подгружаются следующие.
+    const titles = history.locator('.side-group-title');
+    // По дате: «Сегодня» раскрыта, «Ранее» по умолчанию свёрнута — с числом записей.
+    await expect(titles).toHaveText(['Сегодня', 'Ранее']);
+    await expect(rows).toHaveCount(30);
+    const earlier = history.getByRole('button', { name: 'Развернуть «Ранее»' });
+    await expect(earlier).toHaveAttribute('aria-expanded', 'false');
+    await expect(earlier).toContainText('100');
+    // Развернули — длинная история рисуется частями: сначала 60 строк, докрутили до низа — следующие.
+    await earlier.click();
     await expect(rows).toHaveCount(60);
     await rows.last().scrollIntoViewIfNeeded();
     await expect(rows).toHaveCount(120);
     await rows.last().scrollIntoViewIfNeeded();
     await expect(rows).toHaveCount(130);
 
-    // По дате: «Сегодня» и «Ранее»; переключатель — справа от первого заголовка.
-    await expect(history.locator('.side-group h4')).toHaveText(['Сегодня', 'Ранее']);
+    // По проектам: раскрыт только самый свежий проект, остальные свёрнуты.
     await history.getByRole('button', { name: 'Группировать историю' }).click();
     await page.getByRole('option', { name: 'По проектам' }).click();
-    await expect(history.locator('.side-group h4')).toHaveText(['demo', 'Без проекта']);
-    await expect(rows).toHaveCount(60);
+    await expect(titles).toHaveText(['demo', 'Без проекта']);
+    await expect(rows).toHaveCount(30);
     // В группе проекта под названием — дата, а не проект.
     await expect(rows.first().locator('.side-run-project')).toHaveText(/^сегодня, \d\d:\d\d$/);
     if (process.env.PURPLEFLOW_SHOTS) {
@@ -1297,9 +1304,28 @@ test('боковая панель: группировка по дате или �
       await page.waitForTimeout(500);
       await page.locator('aside.side').screenshot({ path: path.join(box.root, '..', 'pf-side-group.png') });
     }
-    // Выбор запоминается.
+    // Шеврон сворачивает проект; выбор и группировка запоминаются.
+    await history.getByRole('button', { name: 'Свернуть «demo»' }).click();
+    await expect(rows).toHaveCount(0);
     await page.reload();
-    await expect(page.getByRole('navigation', { name: 'История' }).locator('.side-group h4').first()).toHaveText('demo');
+    const after = page.getByRole('navigation', { name: 'История' });
+    await expect(after.locator('.side-group-title').first()).toHaveText('demo');
+    await expect(after.getByRole('button', { name: 'Развернуть «demo»' })).toHaveAttribute('aria-expanded', 'false');
+    await expect(after.locator('.side-chat-row')).toHaveCount(0);
+    if (process.env.PURPLEFLOW_SHOTS)
+      await page.locator('aside.side').screenshot({ path: path.join(box.root, '..', 'pf-side-group-collapsed.png') });
+    // Название проекта — «Что делаем?» в нём: новое — в этом проекте, «Продолжить» — только его записи.
+    await after.locator('.side-plain-title', { hasText: 'demo' }).click();
+    const scope = page.getByRole('navigation', { name: 'Проект' });
+    await expect(scope).toContainText('demo');
+    await expect(page.locator('.home-recent-sub').first()).toContainText('demo');
+    await expect(page.locator('.home-recent li')).toHaveCount(5);
+    if (process.env.PURPLEFLOW_SHOTS) {
+      await page.waitForTimeout(700);
+      await page.screenshot({ path: path.join(box.root, '..', 'pf-home-project.png') });
+    }
+    await scope.getByRole('button', { name: 'Без привязки к проекту' }).click();
+    await expect(scope).toHaveCount(0);
     expect(l.errors).toEqual([]);
   } finally {
     await quit(l);

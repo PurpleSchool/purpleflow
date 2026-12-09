@@ -47,7 +47,17 @@ import { FileMenu, type FileMenuItem } from './diff/FileMenu';
 import { DeleteRunPrompt } from './DeleteRunPrompt';
 import { onHistorySearch } from '../lib/historySearch';
 import { triggerShortcut } from '../lib/shortcutBus';
-import { shortcutLabel, withShortcut, type ShortcutId } from '../lib/shortcuts';
+import { contextProject, shortcutLabel, withShortcut, type ShortcutId } from '../lib/shortcuts';
+import {
+  COLLAPSED_KEY,
+  EARLIER,
+  isCollapsed,
+  loadCollapsed,
+  projectGroupId,
+  setCollapsed,
+  type CollapsedGroups,
+  type GroupBy,
+} from '../lib/sideGroups';
 import {
   addFolder,
   arrange,
@@ -118,7 +128,6 @@ function historyMenuHandlers(
   };
 }
 
-type GroupBy = 'date' | 'project';
 const GROUP_KEY = 'purpleflow.sideGroupBy';
 /** Сколько строк истории показывать сразу; дальше — ещё столько же, когда список докручен до конца. */
 const PAGE = 60;
@@ -129,6 +138,10 @@ type Section = {
   title: string;
   kind: 'waiting' | 'pinned' | 'folder' | 'plain';
   folder?: HistoryFolder;
+  /** Группа проекта (по проектам): его путь; у «Без проекта» нет. */
+  path?: string;
+  /** Обычная группа свёрнута: items пуст, число — в заголовке. */
+  collapsed?: boolean;
   items: Item[];
   /** Сколько записей в разделе: у свёрнутой папки items пуст, а число видно в заголовке. */
   count: number;
@@ -157,12 +170,12 @@ function groupItems(runs: RunSummary[], chats: ChatSummary[], by: GroupBy = 'dat
   yesterday.setDate(today.getDate() - 1);
   const weekAgo = new Date(today);
   weekAgo.setDate(today.getDate() - 7);
-  const dateLabel = (iso: string) => {
+  const dateGroup = (iso: string): [string, string] => {
     const d = new Date(iso);
-    if (day(iso) === today.toDateString()) return 'Сегодня';
-    if (day(iso) === yesterday.toDateString()) return 'Вчера';
-    if (d > weekAgo) return 'На этой неделе';
-    return 'Ранее';
+    if (day(iso) === today.toDateString()) return ['date:today', 'Сегодня'];
+    if (day(iso) === yesterday.toDateString()) return ['date:yesterday', 'Вчера'];
+    if (d > weekAgo) return ['date:week', 'На этой неделе'];
+    return [EARLIER, 'Ранее'];
   };
   const groups: Section[] = [];
   if (waiting.length) {
@@ -182,21 +195,22 @@ function groupItems(runs: RunSummary[], chats: ChatSummary[], by: GroupBy = 'dat
     });
   const plainFrom = groups.length;
   // По проектам: группы — в порядке последней активности (список уже отсортирован), «Без проекта» — в конце.
-  const projectLabel = (it: Item) => {
-    const path = it.kind === 'run' ? it.run.projectPath : it.chat.projectPath;
-    return path ? projectName(path) : NO_PROJECT;
+  // Группа проекта — по пути: одноимённые папки из разных мест не склеиваются.
+  const projectGroup = (it: Item): [string, string, string | undefined] => {
+    const path = (it.kind === 'run' ? it.run.projectPath : it.chat.projectPath) || undefined;
+    return [projectGroupId(path), path ? projectName(path) : NO_PROJECT, path];
   };
   const plain: Section[] = [];
   for (const { it } of laid.rest) {
-    const t = by === 'project' ? projectLabel(it) : dateLabel(it.at);
-    const g = plain.find((x) => x.title === t);
+    const [id, title, path] = by === 'project' ? projectGroup(it) : [...dateGroup(it.at), undefined];
+    const g = plain.find((x) => x.id === id);
     if (g) {
       g.items.push(it);
       g.count++;
-    } else plain.push({ id: `group:${t}`, title: t, kind: 'plain', items: [it], count: 1 });
+    } else plain.push({ id, title, kind: 'plain', path, items: [it], count: 1 });
   }
   if (by === 'project') {
-    const none = plain.findIndex((g) => g.title === NO_PROJECT);
+    const none = plain.findIndex((g) => g.id === projectGroupId());
     if (none >= 0) plain.push(...plain.splice(none, 1));
   }
   groups.splice(plainFrom, 0, ...plain);
@@ -377,6 +391,24 @@ export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
       /* без запоминания */
     }
   };
+  // Свёрнутые группы («Ранее», проекты): явный выбор запоминается, остальное — умолчания (lib/sideGroups).
+  const [collapsedGroups, setCollapsedGroups] = useState<CollapsedGroups>(() => {
+    try {
+      return loadCollapsed(localStorage.getItem(COLLAPSED_KEY));
+    } catch {
+      return loadCollapsed(null);
+    }
+  });
+  const toggleGroup = (g: Section) =>
+    setCollapsedGroups((s) => {
+      const next = setCollapsed(s, groupBy, g.id, !g.collapsed);
+      try {
+        localStorage.setItem(COLLAPSED_KEY, JSON.stringify(next));
+      } catch {
+        /* без запоминания */
+      }
+      return next;
+    });
   const [historyOverlay, setHistoryOverlay] = useState<HistoryOverlay | null>(null);
   const [org, updateOrg] = useHistoryOrg((error) => setHistoryOverlay({ error }));
   // Папка, которой сейчас меняют имя (только что созданная — сразу).
@@ -445,11 +477,33 @@ export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
       ),
     [state.runs, state.chats, filter, query, groupBy, org, showEmptyFolders],
   );
+  // Открытая сейчас запись и проект — их группы по умолчанию раскрыты. Чат без проекта — проект «''».
+  const activeKey =
+    v.name === 'run'
+      ? historyKey('run', v.runId)
+      : (v.name === 'chat' || v.name === 'design') && v.chatId
+        ? historyKey('chat', v.chatId)
+        : null;
+  const ctxProject = contextProject(v, state.chats, state.runs);
+  const activeProject = ctxProject ?? (activeKey ? '' : null);
+  // Пока ищут — всё раскрыто: найденное не должно прятаться в свёрнутой группе.
+  const searchingNow = Boolean(query.trim());
+  const shownGroups = useMemo(() => {
+    if (searchingNow) return allGroups;
+    const firstProject = allGroups.find((g) => g.kind === 'plain')?.id;
+    return allGroups.map((g) => {
+      if (g.kind !== 'plain') return g;
+      const hasActive = Boolean(activeKey) && g.items.some((it) => itemKey(it) === activeKey);
+      return isCollapsed(groupBy, g.id, collapsedGroups, { hasActive, activeProject, firstProject })
+        ? { ...g, items: [], collapsed: true }
+        : g;
+    });
+  }, [allGroups, searchingNow, groupBy, collapsedGroups, activeKey, activeProject]);
   // Длинная история рисуется частями: сначала PAGE строк, ещё PAGE — когда низ списка показался на экране.
   const [limit, setLimit] = useState(PAGE);
   useEffect(() => setLimit(PAGE), [filter, query, groupBy]);
-  const total = useMemo(() => allGroups.reduce((n, g) => n + g.items.length, 0), [allGroups]);
-  const groups = useMemo(() => takeItems(allGroups, limit), [allGroups, limit]);
+  const total = useMemo(() => shownGroups.reduce((n, g) => n + g.items.length, 0), [shownGroups]);
+  const groups = useMemo(() => takeItems(shownGroups, limit), [shownGroups, limit]);
   // «Новая папка» и «По дате / По проектам» — в заголовке первой обычной группы: группировка касается только её.
   const firstPlain = groups.findIndex((g) => g.kind === 'plain');
   const more = useRef<HTMLDivElement>(null);
@@ -829,7 +883,7 @@ export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
           <section
             key={g.id}
             aria-label={g.kind === 'folder' ? `Папка «${g.title}»` : g.title}
-            className={`side-group is-${g.kind} ${g.kind === 'waiting' ? 'is-attention' : ''} ${dropOn === g.id ? 'is-drop' : ''}`}
+            className={`side-group is-${g.kind} ${g.kind === 'waiting' ? 'is-attention' : ''} ${g.collapsed ? 'is-collapsed' : ''} ${dropOn === g.id ? 'is-drop' : ''}`}
             {...dropZone(g)}
           >
             {g.kind === 'folder' && g.folder ? (
@@ -844,13 +898,22 @@ export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
                 }}
                 onMenu={openFolderMenu}
               />
+            ) : g.kind === 'plain' ? (
+              <PlainHead
+                group={g}
+                byProject={groupBy === 'project'}
+                onToggle={() => toggleGroup(g)}
+                onOpenProject={(path) => go({ name: 'home', project: path })}
+              >
+                {i === firstPlain && groupControls}
+              </PlainHead>
             ) : (
               <div className="side-group-head">
                 <h4>
                   {g.kind === 'pinned' && <Pin size={11} aria-hidden />}
                   {g.title}
                 </h4>
-                {(i === firstPlain || (firstPlain < 0 && i === groups.length - 1 && g.kind !== 'folder')) && groupControls}
+                {firstPlain < 0 && i === groups.length - 1 && groupControls}
               </div>
             )}
             {g.kind === 'folder' && !g.folder?.collapsed && g.count === 0 && (
@@ -1105,6 +1168,64 @@ function FolderHead({
           <MoreHorizontal size={14} />
         </button>
       )}
+    </div>
+  );
+}
+
+/**
+ * Заголовок обычной группы: шеврон сворачивает. По дате — весь заголовок кнопка; по проектам название открывает
+ * «Что делаем?» в этом проекте, а сворачивает шеврон. Свёрнутая показывает, сколько в ней записей.
+ */
+function PlainHead({
+  group: g,
+  byProject,
+  onToggle,
+  onOpenProject,
+  children,
+}: {
+  group: Section;
+  byProject: boolean;
+  onToggle: () => void;
+  onOpenProject: (path: string) => void;
+  children?: ReactNode;
+}) {
+  const open = !g.collapsed;
+  const count = g.collapsed && <span className="side-folder-count">{g.count}</span>;
+  const chev = <ChevronRight size={11} className={`side-folder-chev ${open ? 'is-open' : ''}`} aria-hidden />;
+  const label = `${open ? 'Свернуть' : 'Развернуть'} «${g.title}»`;
+  const projectPath = byProject ? g.path : undefined;
+  return (
+    <div className="side-group-head side-plain-head">
+      {projectPath ? (
+        <span className="side-plain-main">
+          <button type="button" className="side-plain-chev" aria-expanded={open} aria-label={label} title={label} onClick={onToggle}>
+            {chev}
+          </button>
+          <button
+            type="button"
+            className="side-plain-title"
+            title={`${shortPath(projectPath)}\nЧто делаем в этом проекте`}
+            onClick={() => onOpenProject(projectPath)}
+          >
+            <span className="side-group-title">{g.title}</span>
+            {count}
+          </button>
+        </span>
+      ) : (
+        <button
+          type="button"
+          className="side-plain-main side-plain-toggle"
+          aria-expanded={open}
+          aria-label={label}
+          title={label}
+          onClick={onToggle}
+        >
+          {chev}
+          <span className="side-group-title">{g.title}</span>
+          {count}
+        </button>
+      )}
+      {children}
     </div>
   );
 }

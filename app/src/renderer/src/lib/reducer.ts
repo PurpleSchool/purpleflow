@@ -5,8 +5,8 @@ import type { PublicSettings } from '../../../shared/ipc';
 export type ProjectTab = 'overview' | 'commands' | 'knowledge' | 'git' | 'stats' | 'designs';
 export type SettingsTab = 'account' | 'stats' | 'tools' | 'models' | 'window';
 export type View =
-  /** Главный экран: «Создать задачу» или «Новый чат». */
-  | { name: 'home' }
+  /** Главный экран: «Создать задачу» или «Новый чат»; project — то же в этом проекте (клик по проекту в истории). */
+  | { name: 'home'; project?: string }
   /** review — открыть сразу в режиме «Ревью кода» с выбранной целью (из вкладки «Git»). */
   | { name: 'new'; project?: string; draft?: NextPartDraft; review?: ReviewTarget }
   | { name: 'run'; runId: string }
