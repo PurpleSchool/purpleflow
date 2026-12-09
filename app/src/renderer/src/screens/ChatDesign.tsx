@@ -1,7 +1,7 @@
 // Вкладка «Макет» в чате: макет, по которому верстают, — на холсте только для просмотра. Выделил блок —
 // «В чат» (или ⌘C → ⌘V в поле) кладёт указатель на него чипом «⌖…»: агент получит адрес узла и сверстает именно его.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FolderOpen, Maximize, MessageSquarePlus, PenTool, Plus, X } from 'lucide-react';
+import { FolderOpen, Maximize, MessageSquarePlus, Minus, PenTool, Plus, X } from 'lucide-react';
 import type { ChatFile } from '@purpleflow/core';
 import type { PenDocument, PenNode, RawPen } from '@purpleflow/design';
 import { bridge, cleanErr } from '../lib/api';
@@ -17,6 +17,39 @@ import { Select } from '../components/Dropdown';
 import { TYPE_NAMES } from './DesignInspector';
 
 const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
+
+/** Пределы ползунка зума: 2 %…800 %. Шкала логарифмическая — шаг ползунка одинаково заметен на любом масштабе. */
+// Пределы кратны шагу ползунка (0,01), иначе значение не ложится на шкалу: log2(0,02) ≈ −5,64, log2(8) = 3.
+const ZOOM_MIN = -5.64;
+const ZOOM_MAX = 3;
+const zoomLabel = (z: number) => `${z < 0.1 ? (z * 100).toFixed(1) : Math.round(z * 100)}%`;
+
+/** Зум холста: «−», ползунок, «+» и процент; клик по проценту — 100 %. */
+function ZoomControl({ zoom, onZoomTo, onZoomBy }: { zoom: number; onZoomTo: (z: number) => void; onZoomBy: (f: number) => void }) {
+  return (
+    <div className="chat-design-zoom" role="group" aria-label="Масштаб">
+      <button type="button" aria-label="Уменьшить" title="Уменьшить" onClick={() => onZoomBy(0.8)}>
+        <Minus size={13} />
+      </button>
+      <input
+        type="range"
+        aria-label="Масштаб"
+        aria-valuetext={zoomLabel(zoom)}
+        min={ZOOM_MIN}
+        max={ZOOM_MAX}
+        step={0.01}
+        value={Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.log2(zoom)))}
+        onChange={(e) => onZoomTo(2 ** Number(e.currentTarget.value))}
+      />
+      <button type="button" aria-label="Увеличить" title="Увеличить" onClick={() => onZoomBy(1.25)}>
+        <Plus size={13} />
+      </button>
+      <button type="button" className="chat-design-zoom-value" title="Масштаб 100 %" onClick={() => onZoomTo(1)}>
+        {zoomLabel(zoom)}
+      </button>
+    </div>
+  );
+}
 const dirName = (p: string) => p.replace(/[\\/][^\\/]*$/, '') || p;
 
 export function ChatDesignPane({ chat, onRef }: { chat: ChatFile; onRef: (ref: { label: string; full: string }) => void }) {
@@ -155,7 +188,13 @@ function MockupView({
   // Несколько блоков (Shift+клик, рамка) — по адресам: документ пересобирается, узлы новые.
   const [multi, setMulti] = useState<string[]>([]);
   const [copied, setCopied] = useState(false);
+  const [zoom, setZoom] = useState(0.1);
   const api = useRef<DesignCanvasApi>(null);
+  // Абсолютный масштаб — через zoomBy от текущего: камера сама держит центр видимой области.
+  const zoomTo = (z: number) => {
+    const cur = api.current?.zoom();
+    if (cur) api.current?.zoomBy(z / cur);
+  };
   const resources = useMemo(() => new DesignResources(dirName(file), () => setTick((t) => t + 1)), [file]);
   const fitted = useRef(false);
 
@@ -299,9 +338,11 @@ function MockupView({
             onSelect={select}
             selection={selection}
             onSelectMany={selectMany}
+            onZoom={setZoom}
             tick={tick}
           />
         )}
+        {doc && <ZoomControl zoom={zoom} onZoomTo={zoomTo} onZoomBy={(f) => api.current?.zoomBy(f)} />}
       </div>
       <div className={`chat-design-foot ${selected ? 'is-on' : ''}`}>
         {selected ? (

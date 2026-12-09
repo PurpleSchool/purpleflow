@@ -1139,6 +1139,19 @@ test('вёрстка по макету: в новом чате с проекто
     await expect(pane).toContainText('Выделено блоков: 2');
     await pane.getByRole('button', { name: 'В чат' }).click();
     await expect(page.locator('.chat-compose textarea')).toHaveValue(/^⌖Текст «Заголовок» ⌖Прямоугольник «Кнопка» $/);
+    // Зум в углу холста: «+», ползунок и процент (клик — 100 %) двигают камеру и показывают масштаб.
+    const zoom = pane.getByRole('group', { name: 'Масштаб' });
+    const camZoom = async () => (JSON.parse((await canvas.getAttribute('data-cam'))!) as { zoom: number }).zoom;
+    const before = await camZoom();
+    await zoom.getByRole('button', { name: 'Увеличить' }).click();
+    await expect.poll(camZoom).toBeCloseTo(before * 1.25, 3);
+    await zoom.getByRole('button', { name: /%$/ }).click();
+    await expect.poll(camZoom).toBeCloseTo(1, 3);
+    await expect(zoom).toContainText('100%');
+    await zoom.getByRole('slider', { name: 'Масштаб' }).fill('1');
+    await expect.poll(camZoom).toBeCloseTo(2, 2);
+    await expect(zoom).toContainText('200%');
+    if (process.env.PURPLEFLOW_SHOTS) await pane.screenshot({ path: path.join(box.root, '..', 'pf-chat-design-zoom.png') });
     expect(l.errors).toEqual([]);
   } finally {
     await quit(l);

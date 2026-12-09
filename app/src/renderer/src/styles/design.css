@@ -2728,6 +2728,50 @@ body.is-scrubbing {
 .chat-design-canvas > .design-stage {
   flex: 1;
 }
+/* Зум в углу холста: «−», ползунок, «+», процент — плашкой поверх макета, как док в «Дизайне». */
+.chat-design-zoom {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--r-pill);
+  /* Непрозрачная, как док «Дизайна»: на белом макете полупрозрачная плашка светлела, и процент не читался. */
+  background: var(--pop-bg);
+  box-shadow:
+    0 0 0 1px var(--line-2),
+    0 10px 24px -12px rgba(0, 0, 0, 0.6);
+  user-select: none;
+}
+.chat-design-zoom > button {
+  display: grid;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  border-radius: var(--r-pill);
+  color: var(--text-3);
+  transition:
+    background 0.2s var(--ease),
+    color 0.2s var(--ease);
+}
+.chat-design-zoom > button:hover,
+.chat-design-zoom > button:focus-visible {
+  background: var(--bg-4);
+  color: var(--text-1);
+}
+.chat-design-zoom-value {
+  padding: 0 8px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.chat-design-zoom input[type='range'] {
+  width: 96px;
+  margin: 0 4px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
 .chat-design-foot {
   display: flex;
   flex: none;
