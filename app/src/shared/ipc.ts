@@ -265,6 +265,7 @@ export const CORE_METHODS: Record<CoreMethod, true> = {
   getChatStaged: true,
   chatGitAction: true,
   listChatFiles: true,
+  listChatDirs: true,
   listDesignFiles: true,
   readDesignFile: true,
   newDesignFile: true,

@@ -552,6 +552,11 @@ test('чат: @файл и /скилл уходят агенту блоком п
   };
   const core = makeCore({ claude });
   assert.deepEqual((await core.listChatFiles(repo)).sort(), ['.claude/skills/review/SKILL.md', '.gitignore', 'src/a.ts']);
+  // Пустые папки git не перечисляет — их отдают отдельно (дерево «Файлы»); игнорируемые не нужны.
+  fs.mkdirSync(path.join(repo, 'API', 'v1'), { recursive: true });
+  fs.mkdirSync(path.join(repo, 'dist'));
+  fs.appendFileSync(path.join(repo, '.gitignore'), 'dist/\n');
+  assert.deepEqual((await core.listChatDirs(repo)).sort(), ['.claude', '.claude/skills', '.claude/skills/review', 'API', 'API/v1']);
   // Скилл не закоммичен — в отдельной рабочей копии прогона его не будет.
   assert.deepEqual(
     (await core.listChatSkills(repo)).map((s) => [s.name, s.untracked]),

@@ -302,6 +302,15 @@ export class Git {
     return [...new Set(out.split('\0').filter(Boolean))];
   }
 
+  /** Неотслеживаемые папки целиком (git сворачивает их в «папка/»), включая пустые; без игнорируемых. Пути без «/» на конце. */
+  async untrackedDirs(dir: string): Promise<string[]> {
+    const out = await this.git(dir, ['--no-optional-locks', 'ls-files', '--others', '--exclude-standard', '--directory', '-z']);
+    return out
+      .split('\0')
+      .filter((p) => p.endsWith('/'))
+      .map((p) => p.slice(0, -1));
+  }
+
   /** Есть правки отслеживаемых файлов (новые файлы не в счёт: checkout их не трогает). */
   async hasTrackedChanges(dir: string): Promise<boolean> {
     return Boolean((await this.git(dir, ['status', '--porcelain', '--untracked-files=no'])).trim());

@@ -16,6 +16,20 @@ test('buildTree: папки из путей, сначала папки, зате
   assert.equal(t[0].children![0].children![0].path, 'src/api/x.ts');
 });
 
+test('buildTree: пустые папки — тоже папки, без задвоения с выведенными из путей', () => {
+  const t = buildTree(['src/a.ts', 'YtR/x.md'], ['API', 'API/v1', 'src', 'Site']);
+  assert.deepEqual(
+    t.map((n) => n.path),
+    ['API', 'Site', 'src', 'YtR'],
+  );
+  assert.deepEqual(t[0].children, [{ name: 'v1', path: 'API/v1', children: [] }]);
+  assert.deepEqual(t[1].children, []);
+  assert.deepEqual(
+    t[2].children!.map((n) => n.path),
+    ['src/a.ts'],
+  );
+});
+
 test('insertMention: «@путь» в позицию курсора с пробелами по краям', () => {
   assert.deepEqual(insertMention('', 0, 'src/a.ts'), { text: '@src/a.ts ', caret: 10 });
   assert.deepEqual(insertMention('глянь', 5, 'a.ts'), { text: 'глянь @a.ts ', caret: 12 });

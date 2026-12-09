@@ -47,6 +47,29 @@ export function walkFiles(root: string, max = MAX_FILES): string[] {
   return out;
 }
 
+/** Папки внутри rel (и сама rel, если задана) без служебных каталогов — чтобы в дереве были видны и пустые. */
+export function walkDirs(root: string, rel = '', max = MAX_FILES): string[] {
+  const out: string[] = rel ? [rel] : [];
+  const queue = [rel];
+  while (queue.length && out.length < max) {
+    const cur = queue.shift()!;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(path.join(root, cur), { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const e of entries) {
+      if (!e.isDirectory() || SKIP_DIRS.has(e.name)) continue;
+      const p = cur ? `${cur}/${e.name}` : e.name;
+      out.push(p);
+      queue.push(p);
+      if (out.length >= max) break;
+    }
+  }
+  return out.sort((a, b) => a.localeCompare(b));
+}
+
 /** Описание из frontmatter (description:) или первая строка текста. */
 function describe(file: string): string | undefined {
   let text: string;

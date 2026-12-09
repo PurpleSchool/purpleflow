@@ -31,6 +31,7 @@ export function ChatFiles({
   onRevealed?: () => void;
 }) {
   const [files, setFiles] = useState<string[] | null>(null);
+  const [dirs, setDirs] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [query, setQuery] = useState('');
@@ -48,7 +49,15 @@ export function ChatFiles({
     setLoading(true);
     setError(null);
     try {
-      setFiles(await Promise.resolve().then(() => bridge.core.listChatFiles(projectPath)));
+      // Папки — отдельно: git не перечисляет пустые, и только что созданная папка иначе не видна.
+      const [f, d] = await Promise.all([
+        Promise.resolve().then(() => bridge.core.listChatFiles(projectPath)),
+        Promise.resolve()
+          .then(() => bridge.core.listChatDirs(projectPath))
+          .catch(() => []),
+      ]);
+      setDirs(d);
+      setFiles(f);
     } catch (e) {
       setError(cleanErr(e));
     } finally {
@@ -60,7 +69,7 @@ export function ChatFiles({
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectPath, refresh]);
-  const tree = useMemo(() => (files ? buildTree(files) : []), [files]);
+  const tree = useMemo(() => (files ? buildTree(files, dirs) : []), [files, dirs]);
   const found = useMemo(() => (files && query.trim() ? rankFiles(files, query.trim(), 200) : null), [files, query]);
   const toggle = (p: string) =>
     setOpen((s) => {
@@ -128,7 +137,7 @@ export function ChatFiles({
         <div className="center">
           <span className="spinner big" />
         </div>
-      ) : !files.length ? (
+      ) : !files.length && !dirs.length ? (
         <Empty icon={<FolderTree />} title="Файлов нет">
           В папке проекта пока пусто.
         </Empty>

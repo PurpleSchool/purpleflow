@@ -33,7 +33,7 @@ import { effortFor, enabledAgent } from '../types.js';
 import { AGY_PROXY_DEFAULT_MODEL, type AgyPermissionAnswer } from '../agents/agy.js';
 import { PROXY_DEFAULT_MODEL } from '../agents/opencode.js';
 import { agentModel, service, serviceAgent } from './agents.js';
-import { findMentions, listSkills, mentionsBlock, walkFiles } from './mentions.js';
+import { findMentions, listSkills, mentionsBlock, walkDirs, walkFiles } from './mentions.js';
 import { launchPreview, stopPreview } from './preview.js';
 import { chatBrowser, closeChatBrowser } from './chatbrowser.js';
 import { appMcp } from './appmcp.js';
@@ -1267,6 +1267,22 @@ export async function listChatFiles(k: Kernel, projectPath: string): Promise<str
     }
   }
   return walkFiles(projectPath);
+}
+
+/**
+ * Папки проекта для дерева «Файлы»: git не хранит папки, и пустые (только что созданные) иначе не видны.
+ * С git — неотслеживаемые папки и всё внутри них, без игнорируемых; без git — все папки обходом.
+ */
+export async function listChatDirs(k: Kernel, projectPath: string): Promise<string[]> {
+  if (!projectPath || !fs.existsSync(projectPath)) return [];
+  if (await k.hasTool('git')) {
+    const git = new Git((await k.tools(['git'])).git, k.opts.env);
+    if (await git.isRepo(projectPath)) {
+      const dirs = await git.untrackedDirs(projectPath).catch(() => null);
+      if (dirs) return [...new Set(dirs.flatMap((d) => walkDirs(projectPath, d, 2_000)))].slice(0, 20_000);
+    }
+  }
+  return walkDirs(projectPath);
 }
 
 const MAX_VIEW = 512 * 1024;

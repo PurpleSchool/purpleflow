@@ -400,6 +400,9 @@ export class Orchestrator implements CoreApi {
   listChatFiles(projectPath: string) {
     return chat.listChatFiles(this.kernel, projectPath);
   }
+  listChatDirs(projectPath: string) {
+    return chat.listChatDirs(this.kernel, projectPath);
+  }
   getGitGraph(projectPath: string, limit?: number) {
     return gitGraph(this.kernel, projectPath, limit);
   }

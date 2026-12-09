@@ -176,6 +176,8 @@ export interface CoreApi {
   getChatDiff(id: string): Promise<DiffFile[]>;
   /** Файлы проекта для «@» в поле ввода чата (пути от корня проекта). */
   listChatFiles(projectPath: string): Promise<string[]>;
+  /** Папки проекта для дерева «Файлы», в том числе пустые (git их не перечисляет). */
+  listChatDirs(projectPath: string): Promise<string[]>;
   /** Макеты .pen проекта (пути относительно корня), свежие первыми. */
   listDesignFiles(projectPath: string): Promise<{ path: string; mtime: number; size: number }[]>;
   /** Текст макета .pen. */

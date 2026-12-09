@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { findMentions, listSkills, mentionsBlock, walkFiles } from './services/mentions.js';
+import { findMentions, listSkills, mentionsBlock, walkDirs, walkFiles } from './services/mentions.js';
 
 function tree(t: { after: (fn: () => void) => void }, files: Record<string, string>): string {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pf-mentions-')));
@@ -21,6 +21,15 @@ test('walkFiles: файлы папки без служебных каталог�
   assert.deepEqual(walkFiles(root), ['a.ts', 'src/b.ts']);
   assert.deepEqual(walkFiles(root, 1), ['a.ts']);
   assert.deepEqual(walkFiles(path.join(root, 'нет')), []);
+});
+
+test('walkDirs: папки, в том числе пустые, без служебных; от вложенной — с ней самой', (t) => {
+  const root = tree(t, { 'a.ts': '', 'src/b.ts': '', 'node_modules/x/i.js': '', '.git/HEAD': '' });
+  fs.mkdirSync(path.join(root, 'API', 'v1'), { recursive: true });
+  fs.mkdirSync(path.join(root, 'Site'));
+  assert.deepEqual(walkDirs(root), ['API', 'API/v1', 'Site', 'src']);
+  assert.deepEqual(walkDirs(root, 'API'), ['API', 'API/v1']);
+  assert.deepEqual(walkDirs(root, 'нет'), ['нет']);
 });
 
 test('listSkills: скиллы и команды проекта и пользователя, описания, проектный важнее', (t) => {
