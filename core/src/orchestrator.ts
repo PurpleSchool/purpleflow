@@ -312,6 +312,21 @@ export class Orchestrator implements CoreApi {
   async forgetProject(dir: string) {
     projects.forgetProject(this.kernel, dir);
   }
+  /**
+   * Удалить проект из PurpleFlow: его задачи (с рабочими копиями, логами и скриншотами), чаты, сессии дизайна и
+   * настройки. Папку проекта и ветки git не трогаем. Идущие задачи и ходы чатов останавливаются.
+   */
+  async deleteProject(dir: string) {
+    const k = this.kernel;
+    const p = path.resolve(dir);
+    const same = (x?: string) => Boolean(x) && path.resolve(x!) === p;
+    const runs = k.store.list().filter((r) => same(r.projectPath));
+    for (const r of runs) await engine.deleteRun(k, r.id, false);
+    const chats = chat.listChats(k).filter((c) => same(c.projectPath));
+    for (const c of chats) await chat.deleteChat(k, c.id);
+    projects.forgetProject(k, p);
+    return { runs: runs.length, chats: chats.length };
+  }
   async getLimits() {
     return getLimits(this.kernel);
   }

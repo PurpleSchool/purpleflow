@@ -109,6 +109,8 @@ export interface CoreApi {
   listProjects(): Promise<ProjectListItem[]>;
   projectOverview(dir: string): Promise<ProjectOverview>;
   forgetProject(dir: string): Promise<void>;
+  /** Удалить проект из PurpleFlow вместе с его задачами и чатами; папку проекта и ветки git не трогает. */
+  deleteProject(dir: string): Promise<{ runs: number; chats: number }>;
   projectBranches(dir: string, fetch?: boolean): Promise<ProjectBranches>;
   cleanWorkingCopy(dir: string, how: 'stash' | 'discard'): Promise<{ files: number }>;
   checkEnvironment(dir: string): Promise<EnvCheck>;

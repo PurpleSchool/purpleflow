@@ -503,6 +503,10 @@
   gap: var(--s-3);
   font-size: var(--fs-12);
 }
+/* «Удалить проект…» — тихая, как соседняя, но при наведении видно, что действие опасное. */
+.btn.overview-delete:hover:not(:disabled) {
+  color: var(--err);
+}
 .project-page .commands {
   max-width: none;
 }

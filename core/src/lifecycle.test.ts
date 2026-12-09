@@ -639,6 +639,30 @@ test('удаление с веткой, открытой в проекте: от
   assert.equal(g('branch', '--show-current'), 'purpleflow/open');
 });
 
+test('удаление проекта: его задачи, чаты и настройки — да; чужие записи, папка и ветки — нет', unix, async (t) => {
+  const { core, k, repo, root, g, save } = setup(t);
+  saveProjectConfig(k, repo, { setupCommand: '', lintCommand: '', testCommand: 'true', notes: { setup: '', lint: '', test: '' } });
+  g('branch', 'purpleflow/done');
+  const stopped = save({ status: 'stopped', workspace: 'branch', branch: 'purpleflow/done' });
+  const waiting = save({ status: 'waiting', next: 'gate2', workspace: 'branch' });
+  const other = save({ projectPath: path.join(root, 'other'), workspace: 'branch', status: 'stopped' });
+  const mine = await core.createChat({ agent: 'claude', projectPath: repo });
+  const loose = await core.createChat({ agent: 'claude' });
+
+  assert.deepEqual(await core.deleteProject(`${repo}/`), { runs: 2, chats: 1 });
+  assert.equal(k.store.load(stopped.id), null);
+  assert.equal(k.store.load(waiting.id), null);
+  assert.ok(k.store.load(other.id), 'задача другого проекта осталась');
+  const chats = (await core.listChats()).map((c) => c.id);
+  assert.ok(!chats.includes(mine.id));
+  assert.ok(chats.includes(loose.id));
+  assert.equal(await core.getProjectConfig(repo), null);
+  assert.ok(!(await core.listProjects()).some((p) => p.path === repo));
+  // Папка проекта и ветки git на месте.
+  assert.ok(fs.existsSync(path.join(repo, 'a.txt')));
+  assert.equal(g('branch', '--list', 'purpleflow/done').trim(), 'purpleflow/done');
+});
+
 test('пропуск проверок: условия и переход дальше', unix, async (t) => {
   const { core, k, save, until } = setup(t);
   const skip = (runId: string) => core.dispatch({ type: 'run.skipChecks', runId });

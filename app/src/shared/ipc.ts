@@ -228,6 +228,7 @@ export const CORE_METHODS: Record<CoreMethod, true> = {
   listProjects: true,
   projectOverview: true,
   forgetProject: true,
+  deleteProject: true,
   projectBranches: true,
   cleanWorkingCopy: true,
   checkEnvironment: true,

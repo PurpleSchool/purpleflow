@@ -11,6 +11,7 @@ import { useSkills } from '../../components/SkillList';
 import { McpPanel } from '../../components/McpManager';
 import { SkillGroups, SkillSearchDialog } from '../../components/SkillManager';
 import { bridge, cleanErr } from '../../lib/api';
+import { DeleteProjectPrompt } from '../../components/DeleteProjectPrompt';
 
 export function Overview({ p, onTab, onReload }: { p: LoadedProject; onTab: (t: ProjectTab) => void; onReload: () => void }) {
   const { go } = useStore();
@@ -18,6 +19,7 @@ export function Overview({ p, onTab, onReload }: { p: LoadedProject; onTab: (t: 
   const [k, setK] = useState<ProjectKnowledge | null>(null);
   const [forgetting, setForgetting] = useState(false);
   const [forgetError, setForgetError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const repo = p.info.path;
   useEffect(() => {
     if (!p.info.isRepo) return;
@@ -162,35 +164,41 @@ export function Overview({ p, onTab, onReload }: { p: LoadedProject; onTab: (t: 
 
       <McpPanel repo={repo} />
 
-      {p.cfg && (
-        <div className="overview-forget">
-          {forgetting ? (
-            <>
-              <span className={forgetError ? 'actionbar-error' : 'muted'}>
-                {forgetError ?? 'Команды и знания проекта удалятся, прогоны останутся.'}
-              </span>
-              <Button tone="quiet" onClick={() => setForgetting(false)}>
-                Отмена
-              </Button>
-              <Button
-                tone="danger"
-                onClick={() =>
-                  void bridge.core
-                    .forgetProject(repo)
-                    .then(() => go({ name: 'projects' }))
-                    .catch((e) => setForgetError(cleanErr(e)))
-                }
-              >
-                Удалить настройки
-              </Button>
-            </>
-          ) : (
-            <Button tone="quiet" onClick={() => setForgetting(true)}>
-              Удалить настройки проекта…
+      <div className="overview-forget">
+        {p.cfg && forgetting ? (
+          <>
+            <span className={forgetError ? 'actionbar-error' : 'muted'}>
+              {forgetError ?? 'Команды и знания проекта удалятся, прогоны останутся.'}
+            </span>
+            <Button tone="quiet" onClick={() => setForgetting(false)}>
+              Отмена
             </Button>
-          )}
-        </div>
-      )}
+            <Button
+              tone="danger"
+              onClick={() =>
+                void bridge.core
+                  .forgetProject(repo)
+                  .then(() => go({ name: 'projects' }))
+                  .catch((e) => setForgetError(cleanErr(e)))
+              }
+            >
+              Удалить настройки
+            </Button>
+          </>
+        ) : (
+          <>
+            {p.cfg && (
+              <Button tone="quiet" onClick={() => setForgetting(true)}>
+                Сбросить настройки…
+              </Button>
+            )}
+            <Button tone="quiet" className="overview-delete" onClick={() => setDeleting(true)}>
+              Удалить проект…
+            </Button>
+          </>
+        )}
+      </div>
+      {deleting && <DeleteProjectPrompt path={repo} onClose={() => setDeleting(false)} onDeleted={() => go({ name: 'projects' })} />}
     </>
   );
 }
