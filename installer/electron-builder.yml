@@ -38,6 +38,8 @@ win:
   artifactName: PurpleFlow-Installer-${arch}.exe
 linux:
   executableName: purpleflow-installer
+  # Набор размеров для hicolor, как у PurpleFlow (app/electron-builder.yml): один 1024x1024 темы не находят.
+  icon: build/icons
   # Ubuntu и Debian — deb; Fedora, RHEL, openSUSE — rpm; AppImage — для остальных. Собирается на Linux (CI):
   # на Mac для AppImage нужен Rosetta, для rpm — rpmbuild.
   target: [deb, rpm, AppImage]

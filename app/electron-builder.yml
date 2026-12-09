@@ -55,6 +55,10 @@ nsis:
   allowToChangeInstallationDirectory: true
 linux:
   executableName: purpleflow
+  # Набор размеров для темы hicolor: иначе electron-builder берёт mac.icon и кладёт один 1024x1024, а такого
+  # каталога в hicolor нет — в меню и на рабочем столе GNOME/KDE вместо значка пустой лист. Набор — из build/icon.png
+  # (sips -z N N build/icon.png --out build/icons/NxN.png).
+  icon: build/icons
   syncDesktopName: true
   target: [AppImage, deb, rpm]
   category: Development
