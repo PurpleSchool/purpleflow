@@ -401,6 +401,11 @@ button.file-chip:hover {
   min-width: 0;
   text-overflow: ellipsis;
 }
+.base-branch-name {
+  min-width: 0;
+  width: 258px;
+  height: 32px;
+}
 .base-branch-fetch {
   width: 30px;
   height: 30px;

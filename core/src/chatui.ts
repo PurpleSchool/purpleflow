@@ -252,3 +252,75 @@ export function parseUiSurface(input: unknown, paths: UiPaths = AS_IS): { surfac
     throw e;
   }
 }
+
+// ——— Карточка на доске ———
+// На доске карточка — заметка (text — её markdown-копия: её видят Obsidian, сводка доски и отпечатки сборки)
+// с данными в pf.card. Кнопки и формы — разговор с агентом, на доске им отвечать некому: их не берём.
+// Картинки — только по https-ссылке (копия картинки живёт в папке чата, а доска с чатом не связана).
+
+/** Только то, что имеет смысл на доске; ничего не осталось — null. */
+export function boardSurface(s: ChatUiSurface): ChatUiSurface | null {
+  const blocks = s.blocks.filter((b) => b.type !== 'buttons' && b.type !== 'form' && !(b.type === 'image' && !b.url));
+  return blocks.length ? defined({ title: s.title, blocks }) : null;
+}
+
+const cell = (v: string) => v.replace(/\|/g, '\\|').replace(/\n/g, ' ');
+
+/** Markdown-копия карточки: заголовок, текст, числа, таблица; график — таблицей значений. */
+export function surfaceMarkdown(s: ChatUiSurface): string {
+  const out: string[] = [];
+  if (s.title) out.push(`**${s.title}**`);
+  const table = (head: string[], rows: string[][]) =>
+    [
+      `| ${head.map(cell).join(' | ')} |`,
+      `|${head.map(() => ' --- ').join('|')}|`,
+      ...rows.map((r) => `| ${r.map(cell).join(' | ')} |`),
+    ].join('\n');
+  for (const b of s.blocks) {
+    switch (b.type) {
+      case 'text':
+        out.push(b.text);
+        break;
+      case 'stats':
+        out.push(b.items.map((i) => `- ${i.label}: **${i.value}**${i.hint ? ` (${i.hint})` : ''}`).join('\n'));
+        break;
+      case 'table':
+        out.push(table(b.columns, b.rows));
+        break;
+      case 'chart': {
+        const kind = b.kind === 'donut' ? 'кольцо' : b.kind === 'line' ? 'линии' : 'столбцы';
+        out.push(
+          `График (${kind})${b.title ? `: ${b.title}` : ''}${b.unit ? `, ${b.unit}` : ''}\n\n` +
+            table(
+              ['', ...b.series.map((x) => x.name)],
+              b.labels.map((l, i) => [l, ...b.series.map((x) => (x.values[i] ?? '').toString())]),
+            ),
+        );
+        break;
+      }
+      case 'files':
+        out.push(b.items.map((f) => `- ${f.label ?? f.path}${f.line ? `:${f.line}` : ''}`).join('\n'));
+        break;
+      case 'image':
+        if (b.url) out.push(`![${b.caption ?? ''}](${b.url})`);
+        break;
+      default:
+        break;
+    }
+  }
+  return out.join('\n\n');
+}
+
+/** Карточка для доски от агента (схема ui_show) или текст ошибки. */
+export function parseBoardCard(input: unknown): { surface: ChatUiSurface } | { error: string } {
+  const r = parseUiSurface(input, {
+    file: (p) => p,
+    image: () => {
+      throw new Bad('картинка на доске — только url (https://)');
+    },
+  });
+  if ('error' in r) return r;
+  const s = boardSurface(r.surface);
+  if (!s) return { error: 'на доске нет кнопок и форм — нужны text, stats, table, chart, files или image (url)' };
+  return { surface: s };
+}

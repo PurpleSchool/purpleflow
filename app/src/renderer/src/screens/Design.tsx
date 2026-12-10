@@ -1734,8 +1734,8 @@ function PaneHandle({ side, label, handle }: { side: 'left' | 'right'; label: st
   );
 }
 
-/** Текст всплывашки: ошибка, последние строки ответа или «работаю». */
-function bubbleText(m: ChatMessage): string {
+/** Текст всплывашки: ошибка, последние строки ответа или «работаю». Общий с доской. */
+export function bubbleText(m: ChatMessage): string {
   if (m.error) return m.error;
   // Без разметки: таблицы, заголовки, выделение и код — простым текстом.
   const t = m.text

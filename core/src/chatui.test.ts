@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { parseUiSurface } from './chatui.js';
+import { parseBoardCard, parseUiSurface, surfaceMarkdown } from './chatui.js';
 import { applyStep } from './chatparts.js';
 import type { ChatAnswer } from './chatparts.js';
 import { UI_IMAGE_NAME, uiMcp, uiPaths, uiTurns } from './services/uimcp.js';
@@ -245,4 +245,31 @@ test('карточка ui_show: кольцо долей, столбцы друг
   assert.match(bad({ type: 'chart', kind: 'donut', labels: many, series: [{ values: many.map(() => 1) }] }), /Прочее/);
   assert.match(bad({ type: 'chart', kind: 'line', stacked: true, labels: ['a'], series: [{ values: [1] }] }), /stacked: только у bar/);
   assert.match(bad({ type: 'chart', kind: 'pie', labels: ['a'], series: [{ values: [1] }] }), /bar, line или donut/);
+});
+
+test('карточка на доске: без кнопок, форм и картинок из папки; markdown-копия — таблицы и график значениями', () => {
+  const r = parseBoardCard({
+    title: 'Продажи',
+    blocks: [
+      { type: 'stats', items: [{ label: 'Всего', value: '1 200' }] },
+      { type: 'table', columns: ['Тариф', 'Шт'], rows: [['Pro | год', '10']] },
+      { type: 'chart', kind: 'bar', labels: ['янв', 'фев'], series: [{ name: 'Pro', values: [3, 5] }], unit: 'шт' },
+      { type: 'buttons', items: [{ label: 'Ок' }] },
+    ],
+  });
+  assert.ok('surface' in r);
+  assert.deepEqual(
+    r.surface.blocks.map((b) => b.type),
+    ['stats', 'table', 'chart'],
+  );
+  const md = surfaceMarkdown(r.surface);
+  assert.match(md, /^\*\*Продажи\*\*/);
+  assert.match(md, /- Всего: \*\*1 200\*\*/);
+  assert.match(md, /\| Pro \\\| год \| 10 \|/);
+  assert.match(md, /График \(столбцы\), шт/);
+  assert.match(md, /\| фев \| 5 \|/);
+  const only = parseBoardCard({ blocks: [{ type: 'form', fields: [{ kind: 'text', name: 'a', label: 'A' }] }] });
+  assert.ok('error' in only && /кнопок и форм/.test(only.error));
+  const img = parseBoardCard({ blocks: [{ type: 'image', path: '/tmp/x.png' }] });
+  assert.ok('error' in img && /url/.test(img.error), JSON.stringify(img));
 });

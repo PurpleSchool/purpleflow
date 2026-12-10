@@ -41,14 +41,18 @@ const RU: Record<string, string> = {
 export const BRANCH_PREFIX = 'purpleflow/';
 const LEGACY_BRANCH_PREFIX = 'psflow/';
 
-export function runBranch(changeId: string): string {
-  return BRANCH_PREFIX + changeId;
+/** Ветка прогона: префикс проекта (по умолчанию purpleflow/) + id изменения. */
+export function runBranch(changeId: string, prefix = BRANCH_PREFIX): string {
+  return prefix.trim() + changeId;
 }
 
-/** Ветка, созданная прогоном (локальная или origin/…), в том числе старым psflow/. */
-export function isRunBranch(name: string): boolean {
+/**
+ * Ветка, созданная прогоном (локальная или origin/…): с префиксом purpleflow/ (или старым psflow/) либо из known —
+ * веток прогонов с другим префиксом или своим именем.
+ */
+export function isRunBranch(name: string, known?: Set<string>): boolean {
   const n = name.replace(/^origin\//, '');
-  return n.startsWith(BRANCH_PREFIX) || n.startsWith(LEGACY_BRANCH_PREFIX);
+  return n.startsWith(BRANCH_PREFIX) || n.startsWith(LEGACY_BRANCH_PREFIX) || Boolean(known?.has(n));
 }
 
 export function makeChangeId(task: string): string {

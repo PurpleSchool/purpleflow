@@ -1,5 +1,16 @@
 // Страница проекта с вкладками «Обзор», «Команды и окружение», «Знания о проекте».
-import { BookOpen, ChartColumn, GitBranch, LayoutGrid, MessageSquare, PenTool, Plus, Terminal, TriangleAlert } from 'lucide-react';
+import {
+  BookOpen,
+  ChartColumn,
+  GitBranch,
+  LayoutDashboard,
+  LayoutGrid,
+  MessageSquare,
+  PenTool,
+  Plus,
+  Terminal,
+  TriangleAlert,
+} from 'lucide-react';
 import { useEffect, useState, useRef } from 'react';
 import { PillTabs } from '../../components/PillTabs';
 import { Button, Topbar } from '../../components/ui';
@@ -11,6 +22,7 @@ import { Overview, ProjectStats } from './Overview';
 import { type LoadedProject, loadProject, plural, projectName } from './common';
 import { GitView } from '../../components/GitView';
 import { DesignsView } from './Designs';
+import { CanvasesView } from './Canvases';
 import { cleanErr } from '../../lib/api';
 
 // ——— Страница проекта ———
@@ -74,6 +86,7 @@ export function ProjectScreen({ path, initialTab }: { path: string; initialTab?:
             { id: 'knowledge', label: 'Знания о проекте', icon: <BookOpen size={15} />, disabled: !repo },
             { id: 'git', label: 'Git', icon: <GitBranch size={15} />, disabled: !repo },
             { id: 'designs', label: 'Макеты', icon: <PenTool size={15} /> },
+            { id: 'canvases', label: 'Доски', icon: <LayoutDashboard size={15} /> },
           ]}
         />
       </div>
@@ -97,7 +110,12 @@ export function ProjectScreen({ path, initialTab }: { path: string; initialTab?:
                   <DesignsView repo={p.info.path} />
                 </div>
               )}
-              {(tab === 'overview' || (!repo && tab !== 'designs')) && (
+              {tab === 'canvases' && (
+                <div className="project-tab step-enter">
+                  <CanvasesView repo={p.info.path} />
+                </div>
+              )}
+              {(tab === 'overview' || (!repo && tab !== 'designs' && tab !== 'canvases')) && (
                 <div className="project-tab step-enter">
                   <Overview p={p} onTab={setTab} onReload={() => void reload()} />
                 </div>

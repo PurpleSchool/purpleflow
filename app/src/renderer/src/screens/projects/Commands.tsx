@@ -1,9 +1,10 @@
 // Вкладка «Команды и окружение»: команды проекта, где работать по умолчанию, файлы окружения, проверка окружения.
-import type { CommandIssue, EnvCheck, ForgeDetectionInfo, ForgeRef, RelatedRepo, Workspace } from '@purpleflow/core';
+import type { CommandIssue, EnvCheck, ForgeDetectionInfo, ForgeRef, RelatedRepo, SpecsPlace, Workspace } from '@purpleflow/core';
 import {
   Check,
   DatabaseZap,
   FileLock2,
+  FileText,
   FolderGit2,
   FolderSearch,
   GitBranch,
@@ -38,6 +39,10 @@ export function CommandsPanel({ p, onSaved, onDirty }: { p: LoadedProject; onSav
   const [quickTest, setQuickTest] = useState(p.quickTest ?? '');
   const [prepare, setPrepare] = useState(p.prepare ?? '');
   const [gitHooks, setGitHooks] = useState(p.gitHooks !== false);
+  // openspec/ уже в репозитории — его ведёт команда, спрятать локально нельзя.
+  const specsTracked = Boolean(p.info.specsTracked);
+  const [branchPrefix, setBranchPrefix] = useState(p.branchPrefix ?? '');
+  const [specs, setSpecs] = useState<SpecsPlace>(specsTracked ? 'repo' : (p.specs ?? 'repo'));
   const [envFiles, setEnvFiles] = useState(p.envFiles.join(', '));
   const [related, setRelated] = useState<RelatedRepo[]>(p.related ?? []);
   // Проект из нескольких репозиториев: участники (без основного) и все репозитории верхней папки для галочек.
@@ -114,6 +119,8 @@ export function CommandsPanel({ p, onSaved, onDirty }: { p: LoadedProject; onSav
         prepare,
         related,
         gitHooks,
+        specs,
+        branchPrefix,
         // Сняли все галочки — проект снова из одного репозитория.
         ...(root ? { multi: members.length ? { root, repos: members } : null } : {}),
         forge: forgeTouched ? (forge && forge.host.trim() ? forge : null) : undefined,
@@ -263,6 +270,70 @@ export function CommandsPanel({ p, onSaved, onDirty }: { p: LoadedProject; onSav
               {gitHooks
                 ? 'Хук не прошёл — работа уходит исполнителю, как красный линтер. Коммит прогона хук не запускает повторно.'
                 : 'Хук не запускается: коммит прогона его не проверяет.'}
+            </span>
+          </div>
+        </div>
+        <div className="cmd-row">
+          <span className="cmd-icon">
+            <FileText size={17} />
+          </span>
+          <div className="cmd-label">
+            <strong>Спецификации</strong>
+            <span>Папка openspec/ с планами задач: в коммитах прогона или только у вас на диске</span>
+          </div>
+          <div className="cmd-field">
+            <div className="segmented small" role="radiogroup" aria-label="Спецификации">
+              {[
+                { id: 'repo' as const, title: 'В репозитории' },
+                { id: 'local' as const, title: 'Только у меня' },
+              ].map((o) => (
+                <button
+                  key={o.id}
+                  role="radio"
+                  aria-checked={specs === o.id}
+                  className={specs === o.id ? 'is-on' : ''}
+                  disabled={specsTracked && o.id === 'local'}
+                  title={specsTracked && o.id === 'local' ? 'openspec/ уже в репозитории — его ведёт команда' : undefined}
+                  onClick={() => {
+                    setSpecs(o.id);
+                    touch();
+                  }}
+                >
+                  {o.title}
+                </button>
+              ))}
+            </div>
+            <span className="cmd-note">
+              {specsTracked
+                ? 'openspec/ уже в репозитории — спецификации коммитятся вместе с кодом, как у остальной команды.'
+                : specs === 'local'
+                  ? 'openspec/ добавляется в .git/info/exclude: в коммит и в .gitignore команды не попадает. Планы прогонов видны в PurpleFlow.'
+                  : 'Спецификации коммитятся вместе с кодом.'}
+            </span>
+          </div>
+        </div>
+        <div className="cmd-row">
+          <span className="cmd-icon">
+            <GitBranch size={17} />
+          </span>
+          <div className="cmd-label">
+            <strong>Префикс веток</strong>
+            <span>Начало имени ветки задачи: «feature/» → feature/&lt;id задачи&gt;. Имя целиком можно задать в задаче</span>
+          </div>
+          <div className="cmd-field">
+            <Input
+              mono
+              aria-label="Префикс веток"
+              placeholder="purpleflow/"
+              value={branchPrefix}
+              spellCheck={false}
+              onChange={(e) => {
+                setBranchPrefix(e.target.value.replace(/\s/g, ''));
+                touch();
+              }}
+            />
+            <span className="cmd-note">
+              Ветка новой задачи: <code>{(branchPrefix.trim() || 'purpleflow/') + 'fix-login-a1b2'}</code>
             </span>
           </div>
         </div>

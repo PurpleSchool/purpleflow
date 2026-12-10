@@ -25,6 +25,8 @@ export interface RelatedRepo {
   note?: string;
 }
 
+export type SpecsPlace = 'repo' | 'local';
+
 /** Команды проекта, сохранённые один раз и подставляемые в каждую задачу. */
 export interface ProjectConfig {
   setupCommand: string;
@@ -49,6 +51,13 @@ export interface ProjectConfig {
   forge?: ForgeRef;
   /** Хук pre-commit репозитория — отдельной проверкой на стадии «Проверки». По умолчанию включено; false — не запускать. */
   gitHooks?: boolean;
+  /**
+   * Где живут спецификации OpenSpec: 'repo' (по умолчанию) — в коммитах прогона; 'local' — openspec/ в .git/info/exclude,
+   * у разработчика на диске, в коммит и в .gitignore команды не попадают. Хранится только 'local'.
+   */
+  specs?: SpecsPlace;
+  /** Начало имени ветки прогона: «feature/» → feature/<id задачи>. Хранится, только если не purpleflow/. */
+  branchPrefix?: string;
   /** Знания о проекте для всех агентов: профиль (стек, структура, соглашения) и уроки прошлых прогонов. */
   knowledge?: ProjectKnowledge;
   notes: { setup: string; lint: string; test: string; run?: string };
@@ -89,8 +98,10 @@ export interface EnvCheck {
 /** Ветки проекта для выбора, от какой начать задачу. */
 export interface ProjectBranches {
   /** Локальные ветки и ветки origin, которых нет локально (`origin/…`). */
-  branches: { name: string; remote: boolean; at: string }[];
+  branches: { name: string; remote: boolean; at: string; /** Ветка прогона PurpleFlow. */ run?: boolean }[];
   current: string | null;
+  /** Текущая ветка — ветка прогона (режим «Ветка»): новую задачу по умолчанию начинаем не от неё. */
+  currentIsRun?: boolean;
 }
 
 /** Что нашли в папке, выбранной под проект. */
@@ -106,6 +117,8 @@ export interface DetectedProject extends ProjectCommands {
   nested?: string[];
   /** Папка уже собрана в проект из нескольких репозиториев — он записан на этот основной репозиторий. */
   projectOf?: string;
+  /** openspec/ уже в репозитории (команда ведёт спецификации) — спрятать его локально нельзя. */
+  specsTracked?: boolean;
 }
 
 /** Сохранение настроек проекта: multiRepo не передан — остаётся прежним, null — проект снова из одного репозитория. */

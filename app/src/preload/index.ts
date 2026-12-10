@@ -67,6 +67,8 @@ const bridge: PurpleFlowBridge = {
   pickFile: () => ipcRenderer.invoke('dialog:file'),
   pickDesign: (dir?: string) => ipcRenderer.invoke('dialog:pen-open', dir),
   saveDesign: (dir?: string) => ipcRenderer.invoke('dialog:pen-save', dir),
+  pickCanvas: (dir?: string) => ipcRenderer.invoke('dialog:canvas-open', dir),
+  saveCanvas: (dir?: string) => ipcRenderer.invoke('dialog:canvas-save', dir),
   openPath: (p) => ipcRenderer.invoke('shell:open', p),
   previewEmulate: (id, mobile) => ipcRenderer.invoke('preview:emulate', id, mobile),
   onPreviewNewTab(fn) {
@@ -124,6 +126,47 @@ const bridge: PurpleFlowBridge = {
       return () => ipcRenderer.removeListener('design:render', h);
     },
     reply: (id, result) => ipcRenderer.invoke('design:reply', id, result),
+  },
+  canvas: {
+    open: (file) => ipcRenderer.invoke('canvas:open', file),
+    peek: (file) => ipcRenderer.invoke('canvas:peek', file),
+    close: (file) => ipcRenderer.invoke('canvas:close', file),
+    apply: (file, session, ops) => ipcRenderer.invoke('canvas:apply', file, session, ops),
+    undo: (file, session) => ipcRenderer.invoke('canvas:undo', file, session),
+    save: (file) => ipcRenderer.invoke('canvas:save', file),
+    redo: (file, session) => ipcRenderer.invoke('canvas:redo', file, session),
+    resolve: (file, refs, root) => ipcRenderer.invoke('canvas:resolve', file, refs, root),
+    importFiles: (file, abs, root) => ipcRenderer.invoke('canvas:import', file, abs, root),
+    newDocument: (file, name) => ipcRenderer.invoke('canvas:new-doc', file, name),
+    docOpen: (file) => ipcRenderer.invoke('canvas:doc-open', file),
+    docClose: (file) => ipcRenderer.invoke('canvas:doc-close', file),
+    docSave: (file, text, base) => ipcRenderer.invoke('canvas:doc-save', file, text, base),
+    docRename: (file, name) => ipcRenderer.invoke('canvas:doc-rename', file, name),
+    stale: (file, root) => ipcRenderer.invoke('canvas:stale', file, root),
+    card: (surface) => ipcRenderer.invoke('canvas:card', surface),
+    commentsGet: (file) => ipcRenderer.invoke('canvas:comments-get', file),
+    commentsSet: (file, comments) => ipcRenderer.invoke('canvas:comments-set', file, comments),
+    onDoc(fn) {
+      const h = (_: unknown, e: Parameters<typeof fn>[0]) => fn(e);
+      ipcRenderer.on('canvas:doc', h);
+      return () => ipcRenderer.removeListener('canvas:doc', h);
+    },
+    protoUrl: (abs) => ipcRenderer.invoke('canvas:proto-url', abs),
+    onProtoChanged(fn) {
+      const h = (_: unknown, key: string) => fn(key);
+      ipcRenderer.on('canvas:proto-changed', h);
+      return () => ipcRenderer.removeListener('canvas:proto-changed', h);
+    },
+    onComments(fn) {
+      const h = (_: unknown, e: Parameters<typeof fn>[0]) => fn(e);
+      ipcRenderer.on('canvas:comments', h);
+      return () => ipcRenderer.removeListener('canvas:comments', h);
+    },
+    onEvent(fn) {
+      const h = (_: unknown, e: Parameters<typeof fn>[0]) => fn(e);
+      ipcRenderer.on('canvas:event', h);
+      return () => ipcRenderer.removeListener('canvas:event', h);
+    },
   },
   mediaFetch: (url) => ipcRenderer.invoke('media:fetch', url),
   mediaSave: (data, name) => ipcRenderer.invoke('media:save', { data, name }),

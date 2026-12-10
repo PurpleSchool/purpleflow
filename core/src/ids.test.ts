@@ -18,3 +18,11 @@ test('isRunBranch: свои ветки — purpleflow/ и старые psflow/, 
   assert.ok(!isRunBranch('feature/purpleflow'));
   assert.equal(runBranch('add-x-1a2b'), 'purpleflow/add-x-1a2b');
 });
+
+test('runBranch: префикс проекта; isRunBranch узнаёт ветки прогонов со своим именем', () => {
+  assert.equal(runBranch('fix-a1b2'), 'purpleflow/fix-a1b2');
+  assert.equal(runBranch('fix-a1b2', 'feature/'), 'feature/fix-a1b2');
+  assert.equal(isRunBranch('origin/purpleflow/x'), true);
+  assert.equal(isRunBranch('JIRA-12'), false);
+  assert.equal(isRunBranch('origin/JIRA-12', new Set(['JIRA-12'])), true);
+});

@@ -1,6 +1,18 @@
 // Палитра команд (⌘K): действия, история чатов и задач, проекты и вкладки настроек — одним полем поиска с клавиатуры.
 import type { ProjectListItem } from '@purpleflow/core';
-import { FolderGit2, House, Keyboard, MessageSquare, PanelLeft, PenTool, Search, Settings, Workflow, type LucideIcon } from 'lucide-react';
+import {
+  FolderGit2,
+  House,
+  Keyboard,
+  LayoutDashboard,
+  MessageSquare,
+  PanelLeft,
+  PenTool,
+  Search,
+  Settings,
+  Workflow,
+  type LucideIcon,
+} from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { bridge } from '../lib/api';
@@ -68,6 +80,15 @@ export function CommandPalette({ onClose: closeNow, actions }: { onClose: () => 
       act('newChat', 'Новый чат', MessageSquare, 'Вопросы и небольшие правки', 'создать chat'),
       act('newTask', 'Новая задача', Workflow, 'План, реализация, проверки и приёмка', 'создать task прогон'),
       act('newDesign', 'Новый дизайн', PenTool, 'Макет .pen', 'создать design макет'),
+      {
+        id: 'new-canvas',
+        group: 'Действия',
+        title: 'Новая доска',
+        hint: 'Документы и материалы на одном полотне',
+        icon: icon(LayoutDashboard),
+        keywords: 'создать canvas доска',
+        run: runAndClose(() => go({ name: 'canvas' })),
+      },
       act('search', 'Поиск по истории', Search, 'Чаты и задачи в боковой панели', 'найти'),
       act('toggleSidebar', 'Скрыть или показать панель', PanelLeft, undefined, 'sidebar боковая'),
       act('help', 'Горячие клавиши', Keyboard, 'Все сочетания клавиш', 'shortcuts клавиатура'),
@@ -129,9 +150,9 @@ export function CommandPalette({ onClose: closeNow, actions }: { onClose: () => 
           id: `chat-${c.id}`,
           group: 'История',
           title: c.title || 'Без названия',
-          hint: `${c.design ? 'Дизайн' : 'Чат'} · ${c.projectPath ? shortPath(c.projectPath) : 'без проекта'} · ${when(c.updatedAt)}`,
-          icon: icon(c.design ? PenTool : MessageSquare),
-          run: runAndClose(() => go(c.design ? { name: 'design', chatId: c.id } : { name: 'chat', chatId: c.id })),
+          hint: `${c.design ? 'Дизайн' : c.canvas ? 'Доска' : 'Чат'} · ${c.projectPath ? shortPath(c.projectPath) : 'без проекта'} · ${when(c.updatedAt)}`,
+          icon: icon(c.design ? PenTool : c.canvas ? LayoutDashboard : MessageSquare),
+          run: runAndClose(() => go({ name: c.design ? 'design' : c.canvas ? 'canvas' : 'chat', chatId: c.id })),
         } satisfies PaletteItem,
       })),
       ...state.runs

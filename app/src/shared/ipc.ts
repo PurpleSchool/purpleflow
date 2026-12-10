@@ -1,7 +1,8 @@
 // Контракт IPC: мост окна (preload), сообщения main ↔ utilityProcess ядра. Сам API ядра — CoreApi в @purpleflow/core.
 import type { WindowTheme } from './themes';
-import type { CoreApi, AgentKind, Efforts, Models, CoreEvent, Role, ToolName } from '@purpleflow/core';
+import type { CoreApi, AgentKind, ChatUiSurface, Efforts, Models, CoreEvent, Role, ToolName } from '@purpleflow/core';
 import type { UpdateState } from './update';
+import type { CanvasDoc, CanvasOp } from './canvas';
 import type { ProxyModels } from './models';
 import type { Release } from './releases';
 import type { CtaPlace, CtaReason, SetupFailReason, SetupStep } from './usage-events';
@@ -270,6 +271,9 @@ export const CORE_METHODS: Record<CoreMethod, true> = {
   listDesignFiles: true,
   readDesignFile: true,
   newDesignFile: true,
+  listCanvasFiles: true,
+  newCanvasFile: true,
+  setChatCanvasView: true,
   chatWorkDir: true,
   controlChatBrowser: true,
   chatBrowserAvailable: true,
@@ -351,6 +355,10 @@ export interface PurpleFlowBridge {
   pickDesign(dir?: string): Promise<string | null>;
   /** Место для нового макета .pen; dir — папка по умолчанию. */
   saveDesign(dir?: string): Promise<string | null>;
+  /** Открыть доску .canvas; dir — папка, с которой начать. */
+  pickCanvas(dir?: string): Promise<string | null>;
+  /** Место для новой доски .canvas; dir — папка по умолчанию. */
+  saveCanvas(dir?: string): Promise<string | null>;
   openPath(p: string): Promise<void>;
   /** Вкладка «Браузер»: эмуляция телефона для webview по его webContentsId. */
   previewEmulate(webContentsId: number, mobile: boolean): Promise<void>;
@@ -363,6 +371,47 @@ export interface PurpleFlowBridge {
   /** Сохранить картинку из чата через системный диалог; путь к файлу или null — отменили. */
   mediaSave(data: Uint8Array, name: string): Promise<string | null>;
   /** Терминал панели чата: оболочка пользователя в PTY (main-процесс). */
+  /** Сессии доски: живая доска .canvas в main — одна на файл, правки операциями, сохранение само. */
+  canvas: {
+    open(file: string): Promise<{ doc: CanvasDoc; version: number }>;
+    /** Доска для превью, без открытия; null — не прочлась. */
+    peek(file: string): Promise<CanvasDoc | null>;
+    close(file: string): Promise<void>;
+    /** Правка человека: пачка целиком или никак (ошибка — исключением). */
+    apply(file: string, session: string, ops: CanvasOp[]): Promise<{ version: number }>;
+    undo(file: string, session: string): Promise<{ ok: boolean; version: number }>;
+    /** Записать доску сейчас (сохранение и так идёт само через полсекунды); false — не удалось (ошибка придёт событием). */
+    save(file: string): Promise<boolean>;
+    redo(file: string, session: string): Promise<{ ok: boolean; version: number }>;
+    /** Файлы нод на диске (от папки доски, затем от root); null — нет такого. */
+    resolve(file: string, refs: string[], root?: string): Promise<(string | null)[]>;
+    /** Пути для нод по файлам с диска: снаружи папки и проекта — копия в «<доска>.assets/»; папка — её файлы с dir. */
+    importFiles(file: string, abs: string[], root?: string): Promise<{ file: string; dir?: string }[]>;
+    /** Новый документ .md рядом с доской; путь — от папки доски. */
+    newDocument(file: string, name: string): Promise<string>;
+    /** Документ .md в ноде: текст и хэш версии; держится открытым (следим за правками снаружи) до docClose. */
+    docOpen(file: string): Promise<{ text: string; hash: string }>;
+    docClose(file: string): Promise<void>;
+    /** Записать поверх версии base; файл с тех пор изменили — ok: false и текст с диска. */
+    docSave(file: string, text: string, base: string): Promise<{ ok: true; hash: string } | { ok: false; text: string; hash: string }>;
+    /** Карточка чата для доски: без кнопок и форм, text — markdown-копия; null — класть нечего. */
+    card(surface: ChatUiSurface): Promise<{ surface: ChatUiSurface; text: string } | null>;
+    /** Устаревшие собранные ноды: id → что поменялось в материалах (changed, added, removed — id нод). */
+    stale(file: string, root?: string): Promise<Record<string, { changed: string[]; added: string[]; removed: string[] }>>;
+    /** Переименовать документ в той же папке (комментарии — с ним); новый путь. */
+    docRename(file: string, name: string): Promise<string>;
+    /** Комментарии к документу (в данных приложения). */
+    commentsGet(file: string): Promise<DocComment[]>;
+    commentsSet(file: string, comments: DocComment[]): Promise<DocComment[]>;
+    /** Документ изменили снаружи (агент, git, другой редактор). */
+    onDoc(fn: (e: { file: string; text: string; hash: string }) => void): () => void;
+    onComments(fn: (e: { file: string; comments: DocComment[] }) => void): () => void;
+    /** Адрес HTML-прототипа для iframe (pf-proto://<ключ папки>/<файл>). */
+    protoUrl(abs: string): Promise<{ url: string; key: string }>;
+    /** В папке прототипа что-то поменялось — перезагрузить его iframe. */
+    onProtoChanged(fn: (key: string) => void): () => void;
+    onEvent(fn: (e: CanvasEventWire) => void): () => void;
+  };
   /** Сессии дизайна: живой документ .pen в main — один на файл, правки операциями. */
   design: {
     open(file: string): Promise<{ raw: DesignRaw; version: number }>;
@@ -505,6 +554,30 @@ export type HostMessage =
   | { kind: 'event'; event: CoreEvent }
   | { kind: 'reply'; id: number; ok: true; result: unknown }
   | { kind: 'reply'; id: number; ok: false; error: string };
+
+/** Комментарий к выделенному тексту документа на доске. */
+export interface DocComment {
+  id: string;
+  quote: string;
+  /** Строка начала блока в исходнике (1…). */
+  line: number;
+  text: string;
+  at: string;
+  /** Когда отправлен агенту («Исправить по комментариям»). */
+  sent?: string;
+  resolved?: boolean;
+}
+
+export type CanvasEventWire =
+  | {
+      type: 'ops';
+      file: string;
+      version: number;
+      batch: { id: string; session: string; by: 'human' | 'agent'; applied: CanvasOp[]; touched: string[] };
+    }
+  | { type: 'reset'; file: string; version: number; doc: CanvasDoc; reason: 'external' | 'undo' }
+  | { type: 'error'; file: string; error: string }
+  | { type: 'saved'; file: string; version: number };
 
 /** Исходник .pen и операции над ним — как в design/src/ops.ts (здесь без зависимости от пакета). */
 export type DesignRaw = { children: unknown[]; [k: string]: unknown };

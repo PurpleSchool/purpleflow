@@ -280,6 +280,8 @@ export interface ChatFile {
   agyAllow?: string[];
   /** Сессия дизайна: макет .pen, который правят человек и агент. Нет — обычный чат. */
   design?: ChatDesign;
+  /** Сессия доски: файл .canvas с документами и материалами, по которому идёт чат. Нет — обычный чат. */
+  canvas?: ChatCanvas;
   /** Макеты .pen, по которым верстают в обычном чате: агенту — MCP дизайна только на чтение. */
   mockups?: string[];
   /** Приложенные картинки, уже загруженные как референсы generate_image: путь → временная ссылка и когда получена. */
@@ -296,6 +298,13 @@ export interface ChatDesign {
   view?: { frameId?: string; camera?: { x: number; y: number; zoom: number } };
 }
 
+/** Доска сессии и вид на неё: камера восстанавливается при возврате. */
+export interface ChatCanvas {
+  /** Абсолютный путь к .canvas. */
+  file: string;
+  view?: { camera?: { x: number; y: number; zoom: number } };
+}
+
 export interface ChatSummary {
   id: string;
   title: string;
@@ -309,6 +318,8 @@ export interface ChatSummary {
   titling?: boolean;
   /** Сессия дизайна: файл макета; missing — файла нет на месте. */
   design?: { file: string; missing?: boolean };
+  /** Сессия доски: файл .canvas; missing — файла нет на месте. */
+  canvas?: { file: string; missing?: boolean };
 }
 
 /** Файл проекта для вкладки «Файлы» чата. */

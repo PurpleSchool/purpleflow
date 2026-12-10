@@ -51,7 +51,9 @@ export async function getChangeDocs(
   id: string,
 ): Promise<{ proposal: string; tasks: string; design: string; specs: { path: string; content: string }[] }> {
   const r = k.mustLoad(id);
-  const dir = r.archivedPath ? path.dirname(r.archivedPath) : path.join(r.worktreePath, 'openspec', 'changes', r.changeId);
+  let dir = r.archivedPath ? path.dirname(r.archivedPath) : path.join(r.worktreePath, 'openspec', 'changes', r.changeId);
+  // openspec/ не коммитился: в ветке документов нет — берём копию из данных приложения.
+  if (!fs.existsSync(dir) && r.specsLocal) dir = k.store.specsCopyDir(r.id);
   if (!fs.existsSync(dir) && r.status === 'finished') {
     // Режим «ветка» после переключения ветки: читаем документы из ветки прогона.
     const tools = await k.tools(['git']);

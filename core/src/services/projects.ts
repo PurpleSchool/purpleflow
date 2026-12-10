@@ -6,7 +6,7 @@ import { addUsage, c, emptyUsage, type AgentResult } from '../agents/common.js';
 import { prependPath } from '../env.js';
 import { Git } from '../git.js';
 import { detectForge, normalizeHost, originOf, resolveForge } from '../forge.js';
-import { isRunBranch } from '../ids.js';
+import { BRANCH_PREFIX, isRunBranch } from '../ids.js';
 import { parseJsonReply } from '../json.js';
 import type { Kernel } from '../kernel.js';
 import type { PromptPurpose } from '../model/api.js';
@@ -511,13 +511,31 @@ export function projectStats(k: Kernel, repo: string): ProjectStats {
   return computeProjectStats(runs);
 }
 
+/** Ветки прогонов проекта — и с префиксом проекта, и со своими именами. */
+export function runBranchesOf(k: Kernel, repo: string): Set<string> {
+  const key = path.resolve(repo);
+  const out = new Set<string>();
+  for (const s of k.store.list()) {
+    const r = k.store.load(s.id);
+    if (!r) continue;
+    if (path.resolve(r.projectPath) === key) out.add(r.branch);
+    for (const x of r.repos ?? []) if (path.resolve(x.path) === key) out.add(r.branch);
+  }
+  return out;
+}
+
 /** Ветки проекта для «От ветки» в новой задаче. fetch — сначала подтянуть ветки origin. */
 export async function projectBranches(k: Kernel, repo: string, fetch = false): Promise<ProjectBranches> {
   const tools = await k.tools(['git']);
   const all = await new Git(tools.git, k.opts.env).allBranches(repo, fetch);
-  // Ветки прогонов PurpleFlow — в конец: от них новые задачи начинают редко.
-  const own = (b: { name: string }) => isRunBranch(b.name);
-  return { current: all.current, branches: [...all.branches.filter((b) => !own(b)), ...all.branches.filter(own)] };
+  // Ветки прогонов PurpleFlow — в конец: от них новые задачи начинают редко. Свои имена веток узнаём по прогонам.
+  const known = runBranchesOf(k, repo);
+  const branches: ProjectBranches['branches'] = all.branches.map((b) => (isRunBranch(b.name, known) ? { ...b, run: true } : b));
+  return {
+    current: all.current,
+    currentIsRun: Boolean(all.current && isRunBranch(all.current, known)) || undefined,
+    branches: [...branches.filter((b) => !b.run), ...branches.filter((b) => b.run)],
+  };
 }
 
 /** Убрать проект из списка: команды и знания удаляются, прогоны остаются. */
@@ -567,6 +585,10 @@ export function saveProjectConfig(k: Kernel, repo: string, cfg: ProjectConfigInp
     workspace: multi?.repos.length ? 'worktree' : cfg.workspace,
     // undefined — не трогаем (сохранение из старых окон); хранится только выключенный, включено — по умолчанию.
     gitHooks: (cfg.gitHooks ?? prev?.gitHooks !== false) ? undefined : false,
+    // undefined — не трогаем (сохранение из старых окон); хранится только «только у меня».
+    specs: (cfg.specs ?? prev?.specs) === 'local' ? 'local' : undefined,
+    // undefined — не трогаем; purpleflow/ или пусто — по умолчанию, не храним.
+    branchPrefix: cleanPrefix(cfg.branchPrefix === undefined ? prev?.branchPrefix : cfg.branchPrefix),
     multiRepo: multi
       ? { root, repos: [...new Set(multi.repos.map((r) => r.trim().replace(/\/+$/, '')))].filter((r) => r && r !== mainRel) }
       : undefined,
@@ -579,6 +601,34 @@ export function saveProjectConfig(k: Kernel, repo: string, cfg: ProjectConfigInp
   };
   k.store.writeProject(path.resolve(repo), full);
   return full;
+}
+
+/** Префикс веток: без пробелов по краям; purpleflow/ и пусто — значение по умолчанию. */
+function cleanPrefix(p: string | undefined): string | undefined {
+  const v = p?.trim();
+  if (!v || v === BRANCH_PREFIX) return undefined;
+  // Имя ветки целиком проверит git при старте задачи; здесь — то, что сломало бы любое имя.
+  if (/[\s~^:?*[\\]|\.\.|@\{|^[-/.]|\/\/|\.lock\/|\/\./.test(v))
+    throw new Error(`Префикс веток «${v}» не подходит для git: без пробелов, ~ ^ : ? * [ \\, «..», «//» и без «/», «-» или «.» в начале`);
+  return v;
+}
+
+const SPECS_EXCLUDE = '/openspec/';
+
+/**
+ * «Спецификации: только у меня» — openspec/ в .git/info/exclude, иначе строку убираем.
+ * Если openspec/ уже в репозитории (его ведёт команда), exclude ничего не спрячет — не пишем его и возвращаем false.
+ */
+export async function applySpecsPlace(k: Kernel, repo: string, cwd = repo): Promise<boolean> {
+  const local = getProjectConfig(k, repo)?.specs === 'local';
+  const tools = await k.tools(['git']);
+  const git = new Git(tools.git, k.opts.env);
+  if (local && (await git.trackedIn(cwd, ['openspec'])).length) {
+    await git.setLocalExclude(cwd, SPECS_EXCLUDE, false);
+    return false;
+  }
+  await git.setLocalExclude(cwd, SPECS_EXCLUDE, local);
+  return local;
 }
 
 /** Что видно по origin проекта и какой провайдер уже сохранён — для блока «Pull / Merge Request» в настройках. */

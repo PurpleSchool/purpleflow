@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Archive, Eraser, GitBranch, RotateCw, MonitorCheck, Sparkles } from 'lucide-react';
 import type { GitGraph, ProjectBranches, ReviewTarget, Workspace, NextPartDraft } from '@purpleflow/core';
-import { Button, Topbar } from '../components/ui';
+import { Button, Input, Topbar } from '../components/ui';
 import { Select } from '../components/Dropdown';
 import { useStore } from '../lib/store';
 import { FileDrop, type PickedFile } from '../components/FileDrop';
@@ -74,6 +74,8 @@ export function NewTaskScreen({
   /** От какой ветки начать задачу; по умолчанию — текущая ветка проекта. */
   const [branches, setBranches] = useState<ProjectBranches | null>(null);
   const [baseBranch, setBaseBranch] = useState('');
+  /** Своё имя ветки задачи (например, по задаче в Jira); пусто — префикс проекта + id задачи. */
+  const [branchName, setBranchName] = useState('');
   const [fetching, setFetching] = useState(false);
   const [busy, setBusy] = useState(false);
   const starting = useRef(false);
@@ -93,6 +95,7 @@ export function NewTaskScreen({
     setWorkspace(x.multi ? 'worktree' : x.workspace);
     setBranches(null);
     setBaseBranch('');
+    setBranchName('');
     setGraph(null);
     if (x.info.isRepo) void loadBranches(dir, false);
     if (x.info.isRepo)
@@ -133,7 +136,7 @@ export function NewTaskScreen({
       const preferred = draft?.baseBranch && b.branches.some((x) => x.name === draft.baseBranch) ? draft.baseBranch : null;
       // Проект стоит на ветке прошлого прогона (режим «Ветка»): по умолчанию — main/master, а не цепочка от неё.
       const main = ['main', 'master'].find((n) => b.branches.some((x) => x.name === n));
-      const current = b.current && /^purpleflow\//.test(b.current) && main ? main : b.current;
+      const current = b.currentIsRun && main ? main : b.current;
       setBaseBranch((cur) => (cur && b.branches.some((x) => x.name === cur) ? cur : (preferred ?? current ?? b.branches[0]?.name ?? '')));
     } catch {
       if (chosen.current === dir) setBranches({ branches: [], current: null });
@@ -207,10 +210,12 @@ export function NewTaskScreen({
           envFiles: p.envFiles,
           workspace,
           baseBranch: baseBranch || undefined,
+          branch: (!isReview && branchName.trim()) || undefined,
           attachments: await Promise.all(images.map(async (i) => ({ name: i.name, data: new Uint8Array(await i.file.arrayBuffer()) }))),
         },
       });
       setTask('');
+      setBranchName('');
       setCarried([]);
       images.forEach((i) => i.url && URL.revokeObjectURL(i.url));
       setImages([]);
@@ -578,6 +583,21 @@ export function NewTaskScreen({
                       >
                         <RotateCw size={14} className={fetching ? 'spin' : ''} />
                       </button>
+                    </div>
+                  )}
+                  {project?.isRepo && !isReview && (
+                    <div className="base-branch">
+                      <span className="base-branch-label">Имя ветки</span>
+                      <Input
+                        className="base-branch-name"
+                        mono
+                        aria-label="Имя ветки задачи"
+                        title="Своё имя ветки задачи, например по задаче в Jira. Пусто — префикс проекта и id задачи."
+                        placeholder={`${p?.cfg?.branchPrefix ?? 'purpleflow/'}<id задачи>`}
+                        value={branchName}
+                        spellCheck={false}
+                        onChange={(e) => setBranchName(e.target.value.replace(/\s/g, ''))}
+                      />
                     </div>
                   )}
                   {branches && baseBranch && branches.current && baseBranch !== branches.current && (

@@ -32,6 +32,9 @@ import type { UpdateState } from '../shared/update';
 import { errorReportingActive, initErrorReporting } from './error-reporting';
 import { chatWebBridge, registerChatTab, startChatWeb } from './chatweb';
 import { designBridge, persistDrafts, registerDesignIpc, startDesignMcp } from './design';
+import { flushCanvases, registerCanvasIpc } from './canvas';
+import { registerCanvasMcp } from './canvasMcp';
+import { closeProtos, registerProto } from './proto';
 import { fetchMedia, mediaModels } from './media';
 import { killAllTerminals, killTerminal, openTerminal, resizeTerminal, writeTerminal } from './terminal';
 import { ignoreClosedOutput } from './stdio';
@@ -389,6 +392,15 @@ function createWindow() {
     else win?.show();
   });
   const { webContents } = win;
+  // Процесс окна умер (Chromium отверг сообщение, кончилась память, упал) — не оставляем пустое окно: перезагружаем.
+  // Доски и документы сохранены в main, так что теряется только то, что было набрано и не ушло. Чаще раза в 10 с — не крутимся.
+  let lastRevive = 0;
+  webContents.on('render-process-gone', (_e, d) => {
+    console.error('[window] процесс окна завершился:', d.reason, d.exitCode);
+    if (d.reason === 'clean-exit' || quitting || Date.now() - lastRevive < 10_000) return;
+    lastRevive = Date.now();
+    if (!win?.isDestroyed()) webContents.reload();
+  });
   webContents.setWindowOpenHandler(({ url }) => {
     if (isWebUrl(url)) void shell.openExternal(url);
     return { action: 'deny' };
@@ -606,6 +618,25 @@ handle('dialog:pen-save', async (_e, dir?: string) => {
   });
   return r.canceled || !r.filePath ? null : r.filePath;
 });
+handle('dialog:canvas-open', async (_e, dir?: string) => {
+  const r = await dialog.showOpenDialog(win!, {
+    properties: ['openFile'],
+    title: 'Открыть доску',
+    filters: [{ name: 'Доска .canvas', extensions: ['canvas'] }],
+    ...(typeof dir === 'string' && dir ? { defaultPath: dir } : {}),
+  });
+  return r.canceled ? null : r.filePaths[0];
+});
+handle('dialog:canvas-save', async (_e, dir?: string) => {
+  const r = await dialog.showSaveDialog(win!, {
+    title: 'Новая доска',
+    buttonLabel: 'Создать',
+    defaultPath: path.join(typeof dir === 'string' && dir ? dir : app.getPath('documents'), 'Доска.canvas'),
+    filters: [{ name: 'Доска .canvas', extensions: ['canvas'] }],
+    properties: ['createDirectory'],
+  });
+  return r.canceled || !r.filePath ? null : r.filePath;
+});
 handle('dialog:file', async () => {
   const r = await dialog.showOpenDialog(win!, { properties: ['openFile', 'showHiddenFiles'], title: 'Исполняемый файл' });
   return r.canceled ? null : r.filePaths[0];
@@ -777,6 +808,8 @@ app.on('before-quit', (e) => {
   quitting = true;
   // Несохранённые макеты — в черновики: переживут перезапуск, файл меняется только по «Сохранить».
   persistDrafts();
+  flushCanvases();
+  closeProtos();
   void Promise.allSettled([stopHost(), flushUsageEvents()]).then(() => app.quit());
 });
 
@@ -874,7 +907,10 @@ app.whenReady().then(async () => {
   await startChatWeb(() => (win && !win.isDestroyed() ? win.webContents : null)).catch((e) => console.error('[chatweb]', e));
   // MCP дизайна — тоже до ядра; живые макеты сессий дизайна — в этом процессе.
   await startDesignMcp().catch((e) => console.error('[design]', e));
+  registerCanvasMcp();
   registerDesignIpc(() => (win && !win.isDestroyed() ? win.webContents : null));
+  registerCanvasIpc(() => (win && !win.isDestroyed() ? win.webContents : null));
+  registerProto(() => (win && !win.isDestroyed() ? win.webContents : null));
   // Сквозные тесты на Linux-раннере: системного хранилища ключей нет, а без шифрования ключ и токен не сохранить.
   // Встроенный ключ — только для тестов; обычный запуск по-прежнему требует libsecret или KWallet.
   if (process.platform === 'linux' && process.env.PURPLEFLOW_E2E_PLAIN_STORAGE) safeStorage.setUsePlainTextEncryption(true);

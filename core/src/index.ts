@@ -14,3 +14,6 @@ export { stagesOf } from './modes.js';
 export * from './route.js';
 export { detectForge, parseRemote } from './forge.js';
 export { setDesignBridge } from './designbridge.js';
+export { canvasSummary, canvasKind, canvasLabel } from './canvasSummary.js';
+export { boardSurface, parseBoardCard, surfaceMarkdown } from './chatui.js';
+export { builtSources, canvasHashes, inputsOf, isTask, resolveNodeFile, sourcesNow, staleNodes, type StaleInfo } from './canvasStale.js';

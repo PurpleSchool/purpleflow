@@ -4265,3 +4265,24 @@ html {
   justify-content: flex-end;
   gap: var(--s-2);
 }
+.chat-ui-pin {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: var(--r-s);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.chat-ui-pin:hover {
+  background: var(--bg-4, var(--line-1));
+  color: var(--text-1);
+}
+.chat-ui-title .chat-ui-pin svg {
+  color: inherit;
+}

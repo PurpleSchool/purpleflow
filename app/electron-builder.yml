@@ -10,6 +10,9 @@ files:
 extraResources:
   - from: ../core/prompts
     to: prompts
+  # Набор для HTML-прототипов на доске (pf-kit): копируется в _kit/ рядом с доской.
+  - from: proto-kit
+    to: proto-kit
   # Диктовка: whisper-cli из scripts/build-whisper.mjs (macOS — универсальный, Windows и Linux — x64).
   - from: whisper-bin/${os}
     to: whisper

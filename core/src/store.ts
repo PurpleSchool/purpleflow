@@ -169,9 +169,15 @@ export class RunStore {
     this.writeIndex(this.readIndex().filter((e) => e.id !== id));
   }
 
-  /** Всё, что прогон хранит в данных приложения: индекс, копия run.json, лог, PID-файлы. */
+  /** Копия документов изменения OpenSpec, когда openspec/ не коммитится: после удаления копии прогона их больше нигде нет. */
+  specsCopyDir(id: string): string {
+    return path.join(this.dataDir, 'specs', id);
+  }
+
+  /** Всё, что прогон хранит в данных приложения: индекс, копия run.json, документы изменения, лог, PID-файлы. */
   forget(id: string): void {
     this.remove(id);
+    fs.rmSync(this.specsCopyDir(id), { recursive: true, force: true });
     for (const f of [this.backupPath(id), this.logFile(id), this.chatFile(id), ...runProcessGroups(id).map((group) => this.pidFile(group))])
       fs.rmSync(f, { force: true });
   }

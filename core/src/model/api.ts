@@ -139,6 +139,8 @@ export interface CoreApi {
     dirs?: string[];
     /** Сессия дизайна по этому макету .pen. */
     designFile?: string;
+    /** Сессия доски по этому файлу .canvas. */
+    canvasFile?: string;
   }): Promise<ChatFile>;
   updateChat(
     id: string,
@@ -186,6 +188,12 @@ export interface CoreApi {
   readDesignFile(file: string): Promise<string>;
   /** Создать пустой макет; возвращает путь (с .pen). */
   newDesignFile(file: string): Promise<string>;
+  /** Доски .canvas проекта (пути относительно корня), свежие первыми. */
+  listCanvasFiles(projectPath: string): Promise<{ path: string; mtime: number; size: number }[]>;
+  /** Создать пустую доску; возвращает путь (с .canvas). */
+  newCanvasFile(file: string): Promise<string>;
+  /** Сохранить вид на доску сессии (камеру): при возврате доска откроется там же. */
+  setChatCanvasView(id: string, view: { camera?: { x: number; y: number; zoom: number } }): Promise<void>;
   /** Рабочая папка чата без проекта — для вкладки «Файлы». */
   chatWorkDir(id: string): Promise<string>;
   /** Человек управляет браузером агента чата из вкладки «Браузер»: навигация, телефон, мышь, клавиши, скрипт выбора. */

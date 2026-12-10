@@ -13,7 +13,16 @@ export type SettingsDraft = ReturnType<typeof useSettingsDraft>;
 
 type ModelPatch = Pick<
   SettingsPatch,
-  'models' | 'efforts' | 'agents' | 'enabledAgents' | 'agentTimeoutMin' | 'testTimeoutMin' | 'designCompactK' | 'maxParallel' | 'userConfig' | 'claudeAuth'
+  | 'models'
+  | 'efforts'
+  | 'agents'
+  | 'enabledAgents'
+  | 'agentTimeoutMin'
+  | 'testTimeoutMin'
+  | 'designCompactK'
+  | 'maxParallel'
+  | 'userConfig'
+  | 'claudeAuth'
 >;
 
 const emptyModels: Models = { planner: '', executor: '', reviewer: '', visual: '', manager: '', scan: '' };

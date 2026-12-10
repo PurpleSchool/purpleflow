@@ -29,11 +29,13 @@ export function DeleteProjectPrompt({ path, onClose, onDeleted }: { path: string
   const chats = state.chats.filter((c) => mine(c.projectPath));
   const active = runs.filter((r) => r.status === 'running' || r.status === 'waiting' || r.status === 'queued').length;
   const designs = chats.filter((c) => c.design).length;
-  const plainChats = chats.length - designs;
+  const boards = chats.filter((c) => c.canvas).length;
+  const plainChats = chats.length - designs - boards;
   const what = [
     runs.length && `${runs.length} ${plural(runs.length, 'задача', 'задачи', 'задач')} с рабочими копиями и логами`,
     plainChats && `${plainChats} ${plural(plainChats, 'чат', 'чата', 'чатов')}`,
     designs && `${designs} ${plural(designs, 'сессия', 'сессии', 'сессий')} дизайна`,
+    boards && `${boards} ${plural(boards, 'сессия', 'сессии', 'сессий')} доски`,
   ].filter(Boolean);
 
   const close = () => {

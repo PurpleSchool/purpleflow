@@ -7,6 +7,8 @@
     "src/shared/urls.test.ts",
     "src/shared/update.ts",
     "src/shared/update.test.ts",
+    "src/shared/canvas.ts",
+    "src/shared/canvas.test.ts",
     "e2e/**/*.ts",
     "playwright.config.ts"
   ],

@@ -334,6 +334,8 @@ export interface RunFile {
   finishedAt?: string;
   /** Путь к run.json после `openspec archive` (папка изменения переезжает в archive/). */
   archivedPath?: string;
+  /** openspec/ не коммитится (проект «Спецификации: только у меня»): документы изменения — копией в данных приложения. */
+  specsLocal?: boolean;
   commit?: string;
   /** Абсолютные пути к изображениям задачи (в каталоге данных приложения, не в репозитории). */
   attachments?: string[];

@@ -127,10 +127,12 @@ export async function start(k: Kernel, input: StartRunInput): Promise<string> {
   const review = mode === 'review' ? await resolveReview(git, repo, input.reviewTarget) : undefined;
   const reviewBranch = review?.target.kind === 'branch' ? review.target.branch : undefined;
   const changeId = makeChangeId(review ? `review ${review.label}` : input.task);
-  const branch = runBranch(changeId);
+  // Своё имя (по задаче в Jira) — как есть; иначе префикс проекта + id задачи. Ревью кода — всегда по умолчанию.
+  const projectCfg = getProjectConfig(k, repo) ?? getProjectConfig(k, input.projectPath);
+  const branch = (!review && input.branch?.trim()) || runBranch(changeId, projectCfg?.branchPrefix);
   // Несколько репозиториев: у каждого своя рабочая копия на той же ветке, все — в общей папке прогона.
   // Ревью кода смотрит один репозиторий и всегда в отдельной копии: проект не переключается ни на какую ветку.
-  const multi = review ? null : multiRepoOf(repo, (getProjectConfig(k, repo) ?? getProjectConfig(k, input.projectPath))?.multiRepo);
+  const multi = review ? null : multiRepoOf(repo, projectCfg?.multiRepo);
   const workspace = multi || review ? 'worktree' : (input.workspace ?? 'worktree');
   if (workspace === 'branch') {
     // В режиме «ветка» прогон занимает рабочую копию проекта целиком — второй в том же проекте ей бы помешал.
@@ -167,6 +169,11 @@ export async function start(k: Kernel, input: StartRunInput): Promise<string> {
         }),
       )
     : undefined;
+  // Ветку создаём во всех репозиториях прогона — имя должно подойти каждому.
+  for (const at of [repo, ...(repos ?? []).map((x) => x.path)]) {
+    const problem = await git.newBranchProblem(at, branch);
+    if (problem) throw new Error(repos ? `${problem} (${path.relative(multi!.root, at) || path.basename(at)})` : problem);
+  }
   // Агента визуальной проверки на машине может не быть — тогда проверка выключается, а не роняет прогон.
   const visual = Boolean(!review && input.visual && input.runCommand?.trim() && input.appUrl?.trim() && (await k.hasTool(visualAgent)));
   const queued = activeCount(k) >= maxParallel(k);

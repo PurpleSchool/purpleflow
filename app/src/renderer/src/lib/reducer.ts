@@ -2,7 +2,7 @@
 import type { ChatFile, ChatSummary, RunFile, RunSummary, ToolInfo, ToolName, NextPartDraft, ReviewTarget } from '@purpleflow/core';
 import type { PublicSettings } from '../../../shared/ipc';
 
-export type ProjectTab = 'overview' | 'commands' | 'knowledge' | 'git' | 'stats' | 'designs';
+export type ProjectTab = 'overview' | 'commands' | 'knowledge' | 'git' | 'stats' | 'designs' | 'canvases';
 export type SettingsTab = 'account' | 'stats' | 'tools' | 'models' | 'window';
 export type View =
   /** Главный экран: «Создать задачу» или «Новый чат»; project — то же в этом проекте (клик по проекту в истории). */
@@ -22,6 +22,8 @@ export type View =
   | { name: 'chat'; chatId?: string; project?: string; text?: string }
   /** Сессия дизайна: макет .pen и чат с агентом; без chatId — выбор файла для новой сессии. */
   | { name: 'design'; chatId?: string; project?: string }
+  /** Сессия доски: файл .canvas с документами и материалами и чат на всю доску; без chatId — выбор файла. */
+  | { name: 'canvas'; chatId?: string; project?: string }
   | { name: 'projects' }
   | { name: 'project'; path: string; tab?: ProjectTab };
 
@@ -83,6 +85,7 @@ export function chatSummary(c: ChatFile, busy: boolean): ChatSummary {
     ...(c.titling ? { titling: true } : {}),
     // Сессия дизайна: файл макета (есть ли он на диске — знает только ядро; при списке из ядра — с missing).
     ...(c.design ? { design: { file: c.design.file } } : {}),
+    ...(c.canvas ? { canvas: { file: c.canvas.file } } : {}),
   };
 }
 
@@ -110,7 +113,9 @@ export function reducer(s: State, a: Action): State {
           ? { name: 'chat' }
           : s.view.name === 'design' && s.view.chatId === a.chatId
             ? { name: 'design' }
-            : s.view;
+            : s.view.name === 'canvas' && s.view.chatId === a.chatId
+              ? { name: 'canvas' }
+              : s.view;
       return { ...s, view, chats: s.chats.filter((c) => c.id !== a.chatId) };
     }
     case 'runs':

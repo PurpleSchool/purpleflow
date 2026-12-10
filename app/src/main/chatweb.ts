@@ -57,6 +57,32 @@ export function chatWebEndpoint(chatId: string): string | null {
   return `ws://127.0.0.1:${port}/cdp/${Buffer.from(chatId).toString('base64url')}/${sign(chatId)}`;
 }
 
+/**
+ * Страницы из data:-адресов. <webview> на data:-адресе роняет главный процесс Electron (SIGTRAP, без сообщения), а
+ * агенты любят смотреть свою HTML-страницу именно так (file: Playwright CLI не пускает). Поэтому data:-адрес мост
+ * подменяет: тело — сюда, вкладке — http://127.0.0.1:<порт>/page/<случайный id>. Храним последние PAGES_MAX.
+ */
+const pages = new Map<string, { body: Buffer; type: string }>();
+const PAGES_MAX = 40;
+
+/** data:-адрес → наш http-адрес той же страницы; остальное — как есть. Битый data: — ошибка агенту. */
+export function safeTabUrl(url: string): string {
+  if (!/^\s*data:/i.test(url)) return url;
+  const m = /^\s*data:([^,]*?)(;base64)?,(.*)$/is.exec(url);
+  if (!m || !port) throw new Error('Не получилось открыть data:-адрес — сохрани страницу в файл и открой её по http');
+  const type = m[1] || 'text/plain;charset=US-ASCII';
+  let body: Buffer;
+  try {
+    body = m[2] ? Buffer.from(m[3], 'base64') : Buffer.from(decodeURIComponent(m[3]), 'utf8');
+  } catch {
+    throw new Error('Битый data:-адрес');
+  }
+  const id = crypto.randomBytes(16).toString('hex');
+  pages.set(id, { body, type: /^text\/html/i.test(type) && !/charset/i.test(type) ? `${type};charset=utf-8` : type });
+  while (pages.size > PAGES_MAX) pages.delete(pages.keys().next().value as string);
+  return `http://127.0.0.1:${port}/page/${id}`;
+}
+
 const chatTabs = (chatId: string) => [...tabs.values()].filter((t) => t.chatId === chatId);
 
 function targetInfo(t: Tab) {
@@ -236,7 +262,11 @@ class Client {
     const viaChild = own ? null : tabs.get(children.get(m.sessionId!) ?? '');
     const t = own ?? (viaChild?.chatId === this.chatId ? viaChild : null);
     if (!t) throw new Error(`Session with given id not found.`);
-    if (own && m.method === 'Page.navigate') return navigate(t, m.params ?? {});
+    if (own && m.method === 'Page.navigate') {
+      const np = { ...(m.params ?? {}) } as Record<string, unknown>;
+      if (typeof np.url === 'string') np.url = safeTabUrl(np.url);
+      return navigate(t, np);
+    }
     // Подмена экрана и поворота в webview тоже ломает отрисовку, а при настоящем размере вкладки не нужна.
     if (own && SKIP_EMULATION.has(m.method)) return {};
     if (own && (m.method === 'Emulation.setDeviceMetricsOverride' || m.method === 'Emulation.clearDeviceMetricsOverride')) {
@@ -282,7 +312,7 @@ class Client {
       case 'Target.getTargets':
         return { targetInfos: mine().map(targetInfo) };
       case 'Target.createTarget': {
-        const url = typeof p.url === 'string' && p.url ? p.url : 'about:blank';
+        const url = safeTabUrl(typeof p.url === 'string' && p.url ? p.url : 'about:blank');
         const id = await openTab(this.chatId, url);
         if (!id) throw new Error('Не удалось открыть вкладку');
         // Агент открыл свою вкладку — пустая заглушка больше не нужна.
@@ -432,6 +462,13 @@ function chatOf(url: string | undefined): string | null {
 export async function startChatWeb(getHost: () => ChatWebHost | null): Promise<void> {
   host = getHost;
   const server = http.createServer((req, res) => {
+    // Страница из data:-адреса (см. safeTabUrl): адрес случайный, знают его только вкладка и агент.
+    const pg = /^\/page\/([0-9a-f]{32})$/.exec(req.url ?? '');
+    if (pg) {
+      const it = pages.get(pg[1]);
+      if (!it) return void res.writeHead(404).end();
+      return void res.writeHead(200, { 'content-type': it.type, 'cache-control': 'no-store' }).end(it.body);
+    }
     const chatId = chatOf(req.url);
     // /json/version — для подключения по http://…; агенту отдаём сразу ws://.
     if (!chatId || !/\/json\/version\/?$/.test(req.url ?? '')) return void res.writeHead(404).end();

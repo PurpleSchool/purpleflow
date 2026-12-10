@@ -26,6 +26,16 @@ export async function stageFinish(k: Kernel, run: RunFile) {
     run.archivedPath = path.join(archivedDir, 'run.json');
     k.log(run, c.dim(`архив: ${path.relative(run.worktreePath, archivedDir)}`) + '\n');
   }
+  // openspec/ не уходит в коммит — без копии документы прогона пропали бы вместе с его рабочей копией.
+  if (run.specsLocal && run.archivedPath) {
+    const copy = k.store.specsCopyDir(run.id);
+    fs.rmSync(copy, { recursive: true, force: true });
+    try {
+      fs.cpSync(path.dirname(run.archivedPath), copy, { recursive: true, filter: (f) => path.basename(f) !== 'run.json' });
+    } catch (e) {
+      k.warn(run, `Не удалось сохранить копию спецификаций: ${(e as Error).message}`);
+    }
+  }
 
   // Финальное состояние пишем до коммита, чтобы в ветке лежал полный run.json.
   k.end(run, attempt, 'done', `Коммит в ${run.branch}`);

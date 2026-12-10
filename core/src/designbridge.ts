@@ -23,3 +23,19 @@ export function designEndpoint(session: string, turn: string, file: string, read
   const sig = crypto.createHmac('sha256', Buffer.from(b.key, 'hex')).update(tail).digest('hex').slice(0, 32);
   return `http://127.0.0.1:${b.port}/mcp/${tail}/${sig}`;
 }
+
+/** Имя MCP-сервера доски у агента: инструменты видны как purpleflow-canvas · canvas_add. */
+export const CANVAS_MCP_NAME = 'purpleflow-canvas';
+
+/**
+ * Адрес MCP доски на ход агента (тот же сервер в приложении, свой маршрут): доска, ход и корень проекта —
+ * в подписанном пути. null — моста нет.
+ */
+export function canvasEndpoint(session: string, turn: string, file: string, root?: string): string | null {
+  const b = bridge;
+  if (!b) return null;
+  const enc = (s: string) => Buffer.from(s).toString('base64url');
+  const tail = `${enc(session)}/${enc(turn)}/${enc(file)}/${root ? enc(root) : '_'}`;
+  const sig = crypto.createHmac('sha256', Buffer.from(b.key, 'hex')).update(`canvas/${tail}`).digest('hex').slice(0, 32);
+  return `http://127.0.0.1:${b.port}/canvas/${tail}/${sig}`;
+}

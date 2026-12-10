@@ -687,6 +687,23 @@ const sign = (s: string) => crypto.createHmac('sha256', key).update(s).digest('h
 
 export const designBridge = (): { port: number; key: string } | null => (port ? { port, key: key.toString('hex') } : null);
 
+/** Подпись пути ключом запуска верна (другие маршруты того же сервера: доска). */
+export function mcpSigned(tail: string, sig: string): boolean {
+  const want = Buffer.from(sign(tail));
+  const got = Buffer.from(sig);
+  return want.length === got.length && crypto.timingSafeEqual(want, got);
+}
+type McpHandler = (m: {
+  id?: number | string;
+  method: string;
+  params?: Record<string, unknown>;
+}) => Promise<Record<string, unknown> | null>;
+const routes: ((url: string) => McpHandler | null)[] = [];
+/** Ещё один MCP на том же сервере (адрес подписан тем же ключом): по адресу — обработчик или null. */
+export function addMcpRoute(match: (url: string) => McpHandler | null): void {
+  routes.push(match);
+}
+
 const scout = new ScoutWatch();
 
 interface Ctx {
@@ -1769,7 +1786,9 @@ async function rpc(ctx: Ctx, m: { id?: number | string; method: string; params?:
 export async function startDesignMcp(): Promise<void> {
   const server = http.createServer((req, res) => {
     const ctx = ctxOf(req.url);
-    if (!ctx) return void res.writeHead(404).end();
+    const other = ctx ? null : (routes.map((r) => r(req.url ?? '')).find(Boolean) ?? null);
+    if (!ctx && !other) return void res.writeHead(404).end();
+    const handle: McpHandler = ctx ? (m) => rpc(ctx, m) : other!;
     if (req.method !== 'POST') return void res.writeHead(405, { allow: 'POST' }).end();
     let body = '';
     req.on('data', (c: Buffer) => {
@@ -1780,7 +1799,7 @@ export async function startDesignMcp(): Promise<void> {
       try {
         const msg = JSON.parse(body) as Json | Json[];
         const list = Array.isArray(msg) ? msg : [msg];
-        const out = (await Promise.all(list.map((m) => rpc(ctx, m as { method: string })))).filter(Boolean);
+        const out = (await Promise.all(list.map((m) => handle(m as { method: string })))).filter(Boolean);
         if (!out.length) return void res.writeHead(202).end();
         res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(Array.isArray(msg) ? out : out[0]));
       } catch (e) {

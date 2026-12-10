@@ -264,6 +264,42 @@ test('браузер чата: агент через pw видит и ведёт
 
 // Визуальная проверка задачи с настоящим pw: агент работает во вкладке окна (своя сессия прогона), человек видит её
 // на экране задачи, размер агента — в кнопке размера; после стадии вкладки закрываются. PURPLEFLOW_E2E_PW=1.
+test('браузер чата: data:-адрес от агента не роняет приложение — страница открывается по http моста', async () => {
+  test.skip(!process.env.PURPLEFLOW_E2E_PW, 'нужен Playwright CLI из npx: PURPLEFLOW_E2E_PW=1');
+  test.setTimeout(240_000);
+  const box = makeSandbox();
+  const l = await launch(box, { PURPLEFLOW_CHAT_BROWSER: 'on' });
+  const pw = async (...a: string[]) => {
+    try {
+      return (await promisify(execFile)(findPw(box.root)!, a, { timeout: 30_000 })).stdout;
+    } catch (e) {
+      return `[ERR] ${(e as { stdout?: string }).stdout} ${(e as Error).message}`;
+    }
+  };
+  try {
+    const page = l.page;
+    await page.getByRole('button', { name: 'Создать', exact: true }).click();
+    await page.getByRole('menuitem', { name: /Чат/ }).click();
+    await page.locator('.chat-compose textarea').fill('открой страницу');
+    await page.keyboard.press('Enter');
+    await page.locator('.chat-msg.is-assistant').waitFor({ timeout: 180_000 });
+    await expect.poll(() => Boolean(findPw(box.root)), { timeout: 30_000 }).toBe(true);
+    // Так агенты смотрят свою HTML-страницу (file: CLI не пускает). Раньше <webview> на data: ронял главный процесс.
+    const html = '<!doctype html><title>График</title><h1 id="h">Продажи тарифов</h1>';
+    const url = `data:text/html;base64,${Buffer.from(html).toString('base64')}`;
+    expect(await pw('tab-new', url)).not.toContain('[ERR');
+    expect(await pw('eval', 'document.title + "|" + document.getElementById("h").textContent + "|" + location.protocol')).toContain(
+      'График|Продажи тарифов|http:',
+    );
+    expect(await pw('goto', `data:text/html,${encodeURIComponent('<title>Второй</title><p>ок</p>')}`)).not.toContain('[ERR');
+    expect(await pw('eval', 'document.title')).toContain('Второй');
+    expect(await l.app.evaluate(() => process.pid)).toBeGreaterThan(0);
+    expect(l.errors).toEqual([]);
+  } finally {
+    await quit(l);
+  }
+});
+
 test('визуальная проверка: браузер агента — живая вкладка на экране задачи', async () => {
   test.skip(!process.env.PURPLEFLOW_E2E_PW, 'нужен Playwright CLI из npx: PURPLEFLOW_E2E_PW=1');
   test.setTimeout(300_000);

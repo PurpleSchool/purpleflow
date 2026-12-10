@@ -10,7 +10,7 @@ import { run as runProc } from '../proc.js';
 import { RunStore } from '../store.js';
 import { traced } from '../trace.js';
 import type { RunFile } from '../types.js';
-import { getProjectConfig } from './projects.js';
+import { applySpecsPlace, getProjectConfig } from './projects.js';
 import { addRepoWorktrees, inRepo, linkOpenspec, removeRepoWorktrees, repoSlots } from './repos.js';
 import { findEnvFiles } from '../detect.js';
 /** От какого коммита считать дифф: в круге доработки по PR — только правки этого круга. */
@@ -41,6 +41,11 @@ export async function prepareWorkspace(k: Kernel, run: RunFile) {
     });
   }
   if (run.mode !== 'quick' && run.mode !== 'review') {
+    // «Спецификации: только у меня» — до init: иначе openspec/ попадёт в первый же коммит.
+    const wantLocal = getProjectConfig(k, run.projectPath)?.specs === 'local';
+    run.specsLocal = (await applySpecsPlace(k, run.projectPath, run.worktreePath).catch(() => false)) || undefined;
+    if (wantLocal && !run.specsLocal)
+      k.warn(run, 'openspec/ уже есть в репозитории — спецификации этого прогона попадут в коммит, как у остальной команды.');
     await new OpenSpec(tools.openspec, k.opts.env).ensureInit(run.worktreePath, 'init').catch(async (e) => {
       await undoWorkspace(git, run).catch(traced('prepareWorkspace: откат'));
       throw e;

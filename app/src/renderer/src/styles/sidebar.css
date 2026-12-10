@@ -172,9 +172,10 @@
 .side-filter .tab {
   flex: 1;
   justify-content: center;
-  gap: 6px;
+  gap: 5px;
   height: 28px;
-  padding: 0 var(--s-2);
+  /* Пять фильтров и поиск — в ширину панели по умолчанию, у выбранного — с подписью. */
+  padding: 0 5px;
   font-size: var(--fs-12);
 }
 .side-filter .tab-badge.is-wait {

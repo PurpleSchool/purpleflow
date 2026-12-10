@@ -1,6 +1,18 @@
 // Вкладка «Файлы» чата: дерево файлов проекта. Клик по файлу — его содержимое; «+» или перетаскивание в поле ввода — «@путь».
 import { useEffect, useMemo, useState, type DragEvent } from 'react';
-import { ArrowLeft, ChevronDown, ChevronRight, CircleAlert, File, Folder, FolderTree, Plus, RefreshCw, Search } from 'lucide-react';
+import {
+  ArrowLeft,
+  ChevronDown,
+  ChevronRight,
+  CircleAlert,
+  File,
+  Folder,
+  FolderOpen,
+  FolderTree,
+  Plus,
+  RefreshCw,
+  Search,
+} from 'lucide-react';
 import Editor from '@monaco-editor/react';
 import '../components/diff/monaco';
 import { langOfContent } from '../lib/lang';
@@ -125,8 +137,16 @@ export function ChatFiles({
           <Search size={13} />
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Найти файл" aria-label="Найти файл" />
         </label>
-        <Button tone="quiet" icon={<RefreshCw size={14} />} busy={loading} onClick={() => void load()}>
+        <Button tone="quiet" icon={<RefreshCw size={14} />} busy={loading} title="Обновить список файлов" onClick={() => void load()}>
           Обновить
+        </Button>
+        <Button
+          tone="quiet"
+          icon={<FolderOpen size={14} />}
+          title="Открыть папку проекта в системе"
+          onClick={() => void bridge.openPath(projectPath)}
+        >
+          Открыть папку
         </Button>
       </div>
       {error ? (

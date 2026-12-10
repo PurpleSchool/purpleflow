@@ -297,6 +297,25 @@ export class Git {
     return out.split('\0').filter(Boolean);
   }
 
+  /**
+   * Строка в .git/info/exclude: локальный .gitignore, который не коммитится и общий для всех worktree репозитория.
+   * on=false убирает строку. Возвращает, изменился ли файл.
+   */
+  async setLocalExclude(dir: string, pattern: string, on: boolean): Promise<boolean> {
+    const common = path.resolve(dir, (await this.git(dir, ['rev-parse', '--git-common-dir'])).trim());
+    const file = path.join(common, 'info', 'exclude');
+    const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+    const lines = text.split('\n');
+    const has = lines.some((l) => l.trim() === pattern);
+    if (has === on) return false;
+    const next = on
+      ? `${text}${text && !text.endsWith('\n') ? '\n' : ''}# PurpleFlow: спецификации только у разработчика\n${pattern}\n`
+      : lines.filter((l) => l.trim() !== pattern && l.trim() !== '# PurpleFlow: спецификации только у разработчика').join('\n');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, next);
+    return true;
+  }
+
   async listFiles(dir: string): Promise<string[]> {
     const out = await this.git(dir, ['--no-optional-locks', 'ls-files', '--cached', '--others', '--exclude-standard', '-z']);
     return [...new Set(out.split('\0').filter(Boolean))];
@@ -1243,6 +1262,19 @@ export class Git {
     if (r.code !== 0) return null;
     const [behind, ahead] = r.stdout.trim().split(/\s+/).map(Number);
     return { ahead, behind };
+  }
+
+  /** Почему ветку с таким именем не создать: недопустимое имя или она уже есть. null — можно. */
+  async newBranchProblem(repo: string, name: string): Promise<string | null> {
+    if (!name || name.startsWith('-')) return `Недопустимое имя ветки: ${name || '(пусто)'}`;
+    const fmt = await run(this.bin, ['check-ref-format', '--branch', name], { cwd: repo, env: this.env, timeoutMs: 10_000 });
+    if (fmt.code !== 0) return `Недопустимое имя ветки: ${name}`;
+    const has = await run(this.bin, ['rev-parse', '--verify', '--quiet', `refs/heads/${name}`], {
+      cwd: repo,
+      env: this.env,
+      timeoutMs: 10_000,
+    });
+    return has.code === 0 ? `Ветка ${name} уже есть — выберите другое имя` : null;
   }
 
   /** Коммит ветки или другой ссылки. */

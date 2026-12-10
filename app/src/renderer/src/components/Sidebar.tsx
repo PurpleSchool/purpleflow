@@ -12,6 +12,7 @@ import {
   Gift,
   Keyboard,
   House,
+  LayoutDashboard,
   LayoutGrid,
   LayoutList,
   MessageSquare,
@@ -81,18 +82,19 @@ const STATUS_WORD: Record<RunSummary['status'], string> = {
   finished: 'готово',
 };
 
-type Filter = 'all' | 'chats' | 'tasks' | 'design';
+type Filter = 'all' | 'chats' | 'tasks' | 'design' | 'canvas';
 const FILTER_KEY = 'purpleflow.sideFilter';
 const EMPTY: Record<Filter, string> = {
   all: 'Пока пусто. Создайте задачу или чат — они появятся здесь.',
   chats: 'Чатов пока нет.',
   tasks: 'Задач пока нет.',
   design: 'Макетов пока нет. «Создать → Дизайн» — откройте или создайте макет .pen.',
+  canvas: 'Досок пока нет. «Создать → Доска» — откройте или создайте доску .canvas.',
 };
 
 type Item = { kind: 'run'; at: string; run: RunSummary } | { kind: 'chat'; at: string; chat: ChatSummary };
 
-type HistoryTarget = { kind: Item['kind']; id: string; title: string; design?: boolean };
+type HistoryTarget = { kind: Item['kind']; id: string; title: string; design?: boolean; canvas?: boolean };
 type HistoryMenu = HistoryTarget & { at: { x: number; y: number }; trigger: HTMLButtonElement };
 type FolderMenu = { folder: HistoryFolder; at: { x: number; y: number }; trigger: HTMLButtonElement };
 type HistoryOverlay =
@@ -344,7 +346,7 @@ export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
   const [filter, setFilterState] = useState<Filter>(() => {
     try {
       const f = localStorage.getItem(FILTER_KEY);
-      return f === 'chats' || f === 'tasks' || f === 'design' ? f : 'all';
+      return f === 'chats' || f === 'tasks' || f === 'design' || f === 'canvas' ? f : 'all';
     } catch {
       return 'all';
     }
@@ -462,14 +464,21 @@ export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
   const allGroups = useMemo(
     () =>
       groupItems(
-        filter === 'chats' || filter === 'design' ? [] : state.runs.filter((r) => matchesQuery(query, r.title, r.projectPath)),
+        filter === 'chats' || filter === 'design' || filter === 'canvas'
+          ? []
+          : state.runs.filter((r) => matchesQuery(query, r.title, r.projectPath)),
         // «Чаты» — без сессий дизайна, «Дизайн» — только они.
         filter === 'tasks'
           ? []
           : state.chats.filter(
               (c) =>
-                (filter === 'chats' ? !c.design : filter === 'design' ? Boolean(c.design) : true) &&
-                matchesQuery(query, c.title, c.projectPath),
+                (filter === 'chats'
+                  ? !c.design && !c.canvas
+                  : filter === 'design'
+                    ? Boolean(c.design)
+                    : filter === 'canvas'
+                      ? Boolean(c.canvas)
+                      : true) && matchesQuery(query, c.title, c.projectPath),
             ),
         groupBy,
         org,
@@ -481,7 +490,7 @@ export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
   const activeKey =
     v.name === 'run'
       ? historyKey('run', v.runId)
-      : (v.name === 'chat' || v.name === 'design') && v.chatId
+      : (v.name === 'chat' || v.name === 'design' || v.name === 'canvas') && v.chatId
         ? historyKey('chat', v.chatId)
         : null;
   const ctxProject = contextProject(v, state.chats, state.runs);
@@ -601,9 +610,9 @@ export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
     ];
   };
   if (collapsed && historyOverlay) setHistoryOverlay(null);
-  const create = (kind: 'task' | 'chat' | 'design') => {
+  const create = (kind: 'task' | 'chat' | 'design' | 'canvas') => {
     setMenu(false);
-    go(kind === 'task' ? { name: 'new' } : kind === 'design' ? { name: 'design' } : { name: 'chat' });
+    go(kind === 'task' ? { name: 'new' } : kind === 'design' || kind === 'canvas' ? { name: kind } : { name: 'chat' });
   };
 
   if (collapsed) {
@@ -638,6 +647,7 @@ export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
           () => go({ name: 'design' }),
           v.name === 'design' && !v.chatId,
         )}
+        {rail('Новая доска', <LayoutDashboard size={18} />, () => go({ name: 'canvas' }), v.name === 'canvas' && !v.chatId)}
         {rail('Проекты', <FolderGit2 size={18} />, () => go({ name: 'projects' }), v.name === 'projects' || v.name === 'project')}
         <span className="grow" />
         {/* Что сейчас в работе: задачи (идут, в очереди, ждут вас) и чаты, где агент отвечает. Клик — раскрыть панель со списком. */}
@@ -686,9 +696,9 @@ export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
       <div className="side-actions">
         <div className="side-create side-create-new">
           <button
-            title="Создать чат, дизайн или задачу"
+            title="Создать чат, дизайн, доску или задачу"
             aria-label="Создать"
-            className={`side-new ${v.name === 'new' || ((v.name === 'chat' || v.name === 'design') && !v.chatId) ? 'is-on' : ''}`}
+            className={`side-new ${v.name === 'new' || ((v.name === 'chat' || v.name === 'design' || v.name === 'canvas') && !v.chatId) ? 'is-on' : ''}`}
             aria-haspopup="menu"
             aria-expanded={menu}
             onClick={() => setMenu(!menu)}
@@ -720,6 +730,15 @@ export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
                     <small>Макет .pen: правите вы и агент</small>
                   </span>
                   <MenuKbd id="newDesign" />
+                </button>
+                <button role="menuitem" onClick={() => create('canvas')}>
+                  <span className="side-kind is-chat">
+                    <LayoutDashboard size={15} />
+                  </span>
+                  <span>
+                    <strong>Доска</strong>
+                    <small>Документы и материалы на одном полотне</small>
+                  </span>
                 </button>
                 <button role="menuitem" onClick={() => create('task')}>
                   <span className="side-kind is-run">
@@ -832,6 +851,7 @@ export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
                 { id: 'all', label: 'Все', icon: <LayoutList size={14} /> },
                 { id: 'chats', label: 'Чаты', icon: <MessageSquare size={14} /> },
                 { id: 'design', label: 'Дизайн', icon: <PenTool size={14} /> },
+                { id: 'canvas', label: 'Доски', icon: <LayoutDashboard size={14} /> },
                 {
                   id: 'tasks',
                   label: 'Задачи',
@@ -932,7 +952,7 @@ export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
                 <ChatRow
                   key={it.chat.id}
                   c={it.chat}
-                  on={(v.name === 'chat' || v.name === 'design') && v.chatId === it.chat.id}
+                  on={(v.name === 'chat' || v.name === 'design' || v.name === 'canvas') && v.chatId === it.chat.id}
                   sub={groupBy === 'project' ? when(it.at) : undefined}
                   openMenu={openHistoryMenu}
                 />
@@ -964,7 +984,9 @@ export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
                 historyOverlay.menu.kind === 'chat'
                   ? historyOverlay.menu.design
                     ? 'Удалить сессию? Файл макета останется'
-                    : 'Удалить чат?'
+                    : historyOverlay.menu.canvas
+                      ? 'Удалить сессию? Файл доски останется'
+                      : 'Удалить чат?'
                   : undefined,
               run: async () => {
                 const { kind, id, trigger } = historyOverlay.menu;
@@ -1262,19 +1284,20 @@ const RunRow = memo(function RunRow({ r, on, sub, openMenu }: { r: RunSummary; o
 const ChatRow = memo(function ChatRow({ c, on, sub, openMenu }: { c: ChatSummary; on: boolean; sub?: string; openMenu: OpenHistoryMenu }) {
   const { go } = useActions();
   // Сессия дизайна — тоже чат, но с макетом: свой значок, подпись и экран.
-  const kind = c.design ? 'Дизайн' : 'Чат';
+  const kind = c.design ? 'Дизайн' : c.canvas ? 'Доска' : 'Чат';
+  const file = c.design?.file ?? c.canvas?.file;
   return (
     <button
-      className={`side-run side-chat-row ${c.design ? 'is-design' : ''} ${c.busy ? 'st-running' : c.last === 'error' ? 'st-stopped' : c.last === 'ok' ? 'st-finished' : 'st-new'} ${on ? 'is-on' : ''}`}
-      title={`${kind} · ${c.title}\n${c.design ? shortPath(c.design.file) : c.projectPath ? shortPath(c.projectPath) : 'без проекта'}`}
-      onClick={() => go(c.design ? { name: 'design', chatId: c.id } : { name: 'chat', chatId: c.id })}
-      {...historyMenuHandlers({ kind: 'chat', id: c.id, title: c.title, design: Boolean(c.design) }, openMenu)}
+      className={`side-run side-chat-row ${c.design ? 'is-design' : ''} ${c.canvas ? 'is-canvas' : ''} ${c.busy ? 'st-running' : c.last === 'error' ? 'st-stopped' : c.last === 'ok' ? 'st-finished' : 'st-new'} ${on ? 'is-on' : ''}`}
+      title={`${kind} · ${c.title}\n${file ? shortPath(file) : c.projectPath ? shortPath(c.projectPath) : 'без проекта'}`}
+      onClick={() => go({ name: c.design ? 'design' : c.canvas ? 'canvas' : 'chat', chatId: c.id })}
+      {...historyMenuHandlers({ kind: 'chat', id: c.id, title: c.title, design: Boolean(c.design), canvas: Boolean(c.canvas) }, openMenu)}
     >
       <span
         className="side-kind is-chat"
         aria-label={`${kind} · ${c.busy ? 'агент отвечает' : c.last === 'error' ? 'ошибка' : c.last === 'ok' ? 'ответ готов' : 'новый'}`}
       >
-        {c.design ? <PenTool size={13} /> : <MessageSquare size={13} />}
+        {c.design ? <PenTool size={13} /> : c.canvas ? <LayoutDashboard size={13} /> : <MessageSquare size={13} />}
         {c.last || c.busy ? <span className="side-dot" /> : null}
       </span>
       <span className="side-run-text">

@@ -1,0 +1,1726 @@
+/* ——— Сессия «Доска»: полотно .canvas, слева «Чат» и «Файлы», поле ввода внизу ——— */
+
+.canvas-thumb {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 40px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--bg-inset, rgba(0, 0, 0, 0.16));
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text-4);
+}
+.canvas-thumb svg {
+  width: 100%;
+  height: 100%;
+  padding: 3px;
+}
+.canvas-thumb rect {
+  fill: var(--text-4);
+  opacity: 0.55;
+}
+.canvas-thumb rect.is-group {
+  fill: none;
+  stroke: var(--text-4);
+  stroke-width: 6;
+  opacity: 0.4;
+}
+
+/* Открыта доска и панель навигации свёрнута — фон вокруг того же цвета, что полотно. */
+.app.is-canvas.is-collapsed,
+html[data-material] .app.is-canvas.is-collapsed {
+  background: #141416;
+}
+
+.canvas-editor {
+  --canvas-bg: #141416;
+  --canvas-dot: rgba(255, 255, 255, 0.07);
+  position: relative;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--canvas-bg);
+}
+.canvas-center {
+  position: absolute;
+  inset: 0;
+  container-type: inline-size;
+}
+
+/* ——— Левая панель ——— */
+.canvas-side {
+  position: absolute;
+  top: 12px;
+  bottom: 12px;
+  left: 12px;
+  z-index: 7;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: var(--canvas-side-w, 340px);
+  padding: 6px;
+  border-radius: 18px;
+  background: var(--pop-bg);
+  box-shadow:
+    var(--highlight),
+    0 0 0 1px var(--line-2),
+    0 22px 56px -24px rgba(0, 0, 0, 0.75);
+  -webkit-app-region: no-drag;
+  transition:
+    opacity 0.25s var(--ease),
+    transform 0.35s var(--ease-soft);
+}
+/* Свёрнута — только вкладки «Чат · Файлы · Браузер» таблеткой в левом верхнем углу, как в «Дизайне». */
+.canvas-editor:not(.has-side) .canvas-side {
+  bottom: auto;
+  width: var(--canvas-tabs-w, 220px);
+  padding: 3px;
+  border-radius: var(--r-pill);
+}
+.canvas-editor:not(.has-side) .canvas-tabs-close {
+  width: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.canvas-tabs {
+  flex: none;
+  display: flex;
+  gap: 2px;
+  align-items: center;
+  height: 34px;
+}
+.canvas-tabs button[role='tab'] {
+  position: relative;
+  display: flex;
+  flex: 1;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  border-radius: var(--r-pill);
+  color: var(--text-3);
+  font-size: var(--fs-13);
+  transition:
+    background 0.15s var(--ease),
+    color 0.15s var(--ease);
+}
+.canvas-tabs button[role='tab']:hover,
+.canvas-tabs button[role='tab'].is-on {
+  color: var(--text-1);
+}
+.canvas-tabs button[role='tab'].is-on {
+  background: var(--bg-5);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+.canvas-tabs-close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  color: var(--text-4);
+}
+.canvas-tabs-close:hover {
+  background: var(--bg-5);
+  color: var(--text-1);
+}
+.canvas-side-pane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow: hidden;
+}
+.canvas-side-pane[hidden] {
+  display: none;
+}
+.canvas-side-pane.design-side-chat {
+  margin: 0 -6px -6px;
+}
+.canvas-side-pane > .chat-code {
+  flex: 1;
+  min-height: 0;
+}
+.canvas-side-hint {
+  margin: 2px 8px 0;
+  color: var(--text-4);
+  font-size: var(--fs-12);
+}
+.canvas-side .chat-tree-row {
+  cursor: grab;
+}
+
+/* ——— Шапка: таблетка сверху по центру видимой части ——— */
+.canvas-dock {
+  position: absolute;
+  top: 12px;
+  left: calc(50% + (var(--canvas-dock-shift, 0px)));
+  z-index: 8;
+  display: flex;
+  gap: 2px;
+  align-items: center;
+  max-width: calc(100% - 24px);
+  padding: 4px;
+  border-radius: var(--r-pill);
+  background: var(--pop-bg);
+  box-shadow:
+    0 0 0 1px var(--line-2),
+    0 10px 24px -12px rgba(0, 0, 0, 0.6);
+  translate: -50% 0;
+  -webkit-app-region: no-drag;
+}
+/* Шапка — по центру между панелью слева и инструментами справа. */
+.canvas-editor:not(.has-side) .canvas-dock {
+  --canvas-dock-shift: calc((var(--canvas-tabs-w, 220px) - var(--canvas-tools-w)) / 2);
+  max-width: calc(100% - var(--canvas-tabs-w, 220px) - var(--canvas-tools-w) - 60px);
+}
+.canvas-editor.has-side .canvas-dock {
+  --canvas-dock-shift: calc((var(--canvas-side-w, 340px) - var(--canvas-tools-w)) / 2);
+  max-width: calc(100% - var(--canvas-side-w, 340px) - var(--canvas-tools-w) - 60px);
+}
+.canvas-editor {
+  --canvas-tools-w: 0px;
+}
+
+/* «Сохранить»: есть несохранённое — акцентом, всё записано — тихо «Сохранено». */
+.canvas-save {
+  display: inline-flex;
+  flex: none;
+  gap: 6px;
+  align-items: center;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--r-pill);
+  color: var(--text-4);
+  font-size: 12px;
+  transition:
+    background 0.15s var(--ease),
+    color 0.15s var(--ease);
+}
+.canvas-save:hover {
+  background: var(--bg-5);
+  color: var(--text-1);
+}
+.canvas-save.is-dirty {
+  color: var(--text-1);
+}
+
+/* Инструменты — колонкой значков справа по центру, под открытыми окнами (документ, прототип); подпись — при наведении. */
+.canvas-tools {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  z-index: 5;
+  translate: 0 -50%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 20px;
+  background: var(--pop-bg);
+  box-shadow:
+    0 0 0 1px var(--line-2),
+    0 10px 24px -12px rgba(0, 0, 0, 0.6);
+  -webkit-app-region: no-drag;
+}
+.canvas-tool {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  color: var(--text-3);
+  transition:
+    background 0.15s var(--ease),
+    color 0.15s var(--ease);
+}
+.canvas-tool:hover {
+  background: var(--bg-5);
+  color: var(--text-1);
+}
+.canvas-tool > span {
+  position: absolute;
+  top: 50%;
+  right: calc(100% + 10px);
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--pop-bg);
+  box-shadow: 0 0 0 1px var(--line-2);
+  color: var(--text-1);
+  font-size: 12px;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  translate: 4px -50%;
+  transition:
+    opacity 0.12s var(--ease),
+    translate 0.12s var(--ease);
+}
+.canvas-tool:hover > span,
+.canvas-tool:focus-visible > span {
+  opacity: 1;
+  translate: 0 -50%;
+}
+
+/* Браузер в панели: страница во всю высоту, без своей карточки. */
+.canvas-side-browser {
+  margin: 0 -2px -2px;
+}
+.canvas-dock .design-title {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--r-pill);
+}
+.canvas-dock-btn {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  color: var(--text-3);
+  transition:
+    background 0.15s var(--ease),
+    color 0.15s var(--ease);
+}
+.canvas-dock-btn:hover {
+  background: var(--bg-5);
+  color: var(--text-1);
+}
+.canvas-dock-btn .tab-live {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+}
+.canvas-dock-sep {
+  flex: none;
+  width: 1px;
+  height: 16px;
+  margin: 0 3px;
+  background: var(--line-2);
+}
+.canvas-zoom {
+  min-width: 44px;
+  height: 28px;
+  border-radius: var(--r-pill);
+  color: var(--text-3);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+.canvas-zoom:hover {
+  background: var(--bg-5);
+  color: var(--text-1);
+}
+.canvas-dock .design-menu {
+  right: -4px;
+}
+
+.canvas-link-form,
+.canvas-selbar {
+  position: absolute;
+  top: 60px;
+  left: calc(50% + (var(--canvas-dock-shift, 0px)));
+  z-index: 8;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  padding: 4px 4px 4px 12px;
+  border-radius: var(--r-pill);
+  background: var(--pop-bg);
+  box-shadow:
+    0 0 0 1px var(--line-2),
+    0 10px 24px -12px rgba(0, 0, 0, 0.6);
+  translate: -50% 0;
+  animation: rise 0.25s var(--ease-soft) both;
+  -webkit-app-region: no-drag;
+}
+.canvas-editor.has-side .canvas-link-form,
+.canvas-editor.has-side .canvas-selbar {
+  --canvas-dock-shift: calc((var(--canvas-side-w, 340px) + 12px) / 2);
+}
+.canvas-link-form {
+  color: var(--text-3);
+}
+.canvas-link-form input {
+  width: 320px;
+  height: 28px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text-1);
+  font-size: var(--fs-13);
+}
+.canvas-selbar-count {
+  color: var(--text-3);
+  font-size: var(--fs-12);
+  white-space: nowrap;
+}
+.canvas-swatch {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0 1px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25);
+  transition: transform 0.15s var(--ease);
+}
+.canvas-swatch:hover {
+  transform: scale(1.2);
+}
+.canvas-swatch.is-none {
+  background: linear-gradient(135deg, transparent 45%, var(--err) 45%, var(--err) 55%, transparent 55%), var(--bg-5);
+}
+.canvas-selbar-btn {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  color: #fff;
+  font-size: var(--fs-12);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.canvas-selbar-btn:hover {
+  background: #9683f3;
+}
+
+/* Поле ввода и ответ — по центру видимой части доски, правее панели. */
+.canvas-editor .design-compose,
+.canvas-editor .design-chat-bar {
+  left: calc(50% + (var(--canvas-dock-shift, 0px)));
+  -webkit-app-region: no-drag;
+}
+.canvas-editor.has-side .design-compose,
+.canvas-editor.has-side .design-chat-bar {
+  --canvas-dock-shift: calc((var(--canvas-side-w, 340px) + 12px) / 2);
+  width: min(680px, calc(100% - var(--canvas-side-w, 340px) - 48px));
+}
+
+/* ——— Полотно ——— */
+.canvas-view {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  outline: none;
+  background-color: var(--canvas-bg);
+  background-image: radial-gradient(circle, var(--canvas-dot) 1px, transparent 1.2px);
+  cursor: default;
+  touch-action: none;
+  user-select: none;
+}
+.canvas-view.is-panning {
+  cursor: grab;
+}
+.canvas-view.is-grabbing {
+  cursor: grabbing;
+}
+.canvas-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+}
+.canvas-edges {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+.canvas-edge {
+  color: var(--text-3);
+  pointer-events: auto;
+  cursor: pointer;
+}
+.canvas-edge-hit {
+  fill: none;
+  stroke: transparent;
+}
+.canvas-edge-line {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+}
+.canvas-edge-head {
+  fill: currentColor;
+}
+.canvas-edge:hover,
+.canvas-edge.is-on {
+  color: var(--accent);
+}
+.canvas-edge.is-flash {
+  animation: canvasFlashEdge 1.6s var(--ease);
+}
+@keyframes canvasFlashEdge {
+  0%,
+  60% {
+    color: #c4b5fd;
+  }
+}
+.canvas-edge-draft {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-dasharray: 6 6;
+}
+.canvas-edge-label {
+  position: absolute;
+  z-index: 2;
+  max-width: 260px;
+  padding: 3px 9px;
+  border-radius: var(--r-pill);
+  background: var(--bg-3);
+  box-shadow: 0 0 0 1px var(--line-2);
+  color: var(--text-2);
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  translate: -50% -50%;
+  cursor: pointer;
+}
+.canvas-edge-label.is-on {
+  box-shadow: 0 0 0 1.5px var(--accent);
+}
+
+.canvas-node {
+  --node-color: var(--line-2);
+  position: absolute;
+  z-index: 1;
+  border-radius: 12px;
+}
+.canvas-node.is-group {
+  z-index: 0;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--node-color) 7%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--node-color) 70%, transparent);
+}
+.canvas-node.is-group:not(.has-color) {
+  --node-color: #6b6b76;
+}
+.canvas-card {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  background: var(--bg-3);
+  box-shadow:
+    inset 0 0 0 1px var(--line-2),
+    0 10px 30px -18px rgba(0, 0, 0, 0.8);
+}
+.canvas-node.has-color:not(.is-group) .canvas-card {
+  background: color-mix(in srgb, var(--node-color) 12%, var(--bg-3));
+  box-shadow:
+    inset 0 0 0 1.5px color-mix(in srgb, var(--node-color) 75%, transparent),
+    0 10px 30px -18px rgba(0, 0, 0, 0.8);
+}
+.canvas-node.is-on::after,
+.canvas-node.is-target::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 14px;
+  box-shadow: 0 0 0 2px var(--accent);
+  pointer-events: none;
+}
+.canvas-node.is-group.is-on::after {
+  border-radius: 18px;
+}
+.canvas-node.is-target::after {
+  box-shadow:
+    0 0 0 2px var(--accent),
+    0 0 24px 2px rgba(138, 116, 238, 0.45);
+}
+.canvas-node.is-flash::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 14px;
+  pointer-events: none;
+  animation: canvasFlash 1.6s var(--ease);
+}
+@keyframes canvasFlash {
+  0%,
+  50% {
+    box-shadow:
+      0 0 0 2px #c4b5fd,
+      0 0 28px 4px rgba(138, 116, 238, 0.5);
+  }
+  100% {
+    box-shadow: 0 0 0 2px transparent;
+  }
+}
+.canvas-group-label {
+  position: absolute;
+  bottom: 100%;
+  left: 4px;
+  max-width: 100%;
+  padding-bottom: 6px;
+  overflow: hidden;
+  color: color-mix(in srgb, var(--node-color) 80%, var(--text-1));
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Заметка */
+.canvas-note {
+  height: 100%;
+  padding: 12px 14px;
+  overflow: hidden;
+  color: var(--text-1);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.canvas-note.md > :first-child {
+  margin-top: 0;
+}
+.canvas-note.is-empty {
+  color: var(--text-4);
+  font-size: var(--fs-13);
+}
+.canvas-note.is-far {
+  display: grid;
+  place-items: center;
+  font-size: 28px;
+  font-weight: 600;
+  text-align: center;
+}
+.canvas-note-edit {
+  width: 100%;
+  height: 100%;
+  padding: 12px 14px;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: var(--text-1);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+  user-select: text;
+}
+
+/* Файлы, документы, ссылки */
+.canvas-file {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  height: 100%;
+  padding: 12px 14px;
+  overflow: hidden;
+}
+.canvas-file-head {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+  color: var(--text-3);
+}
+.canvas-file-head svg {
+  flex: none;
+}
+.canvas-file-head strong {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-1);
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.canvas-file-ext {
+  flex: none;
+  margin-left: auto;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--bg-5);
+  color: var(--text-3);
+  font-size: 10.5px;
+  text-transform: uppercase;
+}
+.canvas-file-sub {
+  overflow: hidden;
+  color: var(--text-4);
+  font-size: var(--fs-12);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.canvas-file.is-missing .canvas-file-head {
+  color: var(--err);
+}
+.canvas-file.is-doc {
+  padding-bottom: 0;
+}
+.canvas-file.is-doc .canvas-file-head {
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.canvas-doc-preview {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.55;
+  -webkit-mask-image: linear-gradient(#000 calc(100% - 40px), transparent);
+  mask-image: linear-gradient(#000 calc(100% - 40px), transparent);
+}
+.canvas-doc-preview > :first-child {
+  margin-top: 0;
+}
+.canvas-media {
+  width: 100%;
+  height: 100%;
+  background: #0d0d0f;
+}
+.canvas-media img,
+.canvas-media video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* Ручки выбранной ноды: связь — кружки на сторонах, размер — угол. */
+.canvas-port {
+  position: absolute;
+  z-index: 3;
+  width: var(--port, 10px);
+  height: var(--port, 10px);
+  border-radius: 50%;
+  background: var(--bg-1);
+  box-shadow: 0 0 0 2px var(--accent);
+  cursor: crosshair;
+  translate: -50% -50%;
+  transition: transform 0.12s var(--ease);
+}
+.canvas-port:hover {
+  transform: scale(1.35);
+  background: var(--accent);
+}
+.canvas-port.is-top {
+  top: 0;
+  left: 50%;
+}
+.canvas-port.is-bottom {
+  top: 100%;
+  left: 50%;
+}
+.canvas-port.is-left {
+  top: 50%;
+  left: 0;
+}
+.canvas-port.is-right {
+  top: 50%;
+  left: 100%;
+}
+.canvas-resize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  z-index: 3;
+  width: var(--port, 12px);
+  height: var(--port, 12px);
+  border-radius: 3px;
+  background: var(--accent);
+  cursor: nwse-resize;
+  translate: 40% 40%;
+}
+
+.canvas-marquee {
+  position: absolute;
+  z-index: 5;
+  border: 1px solid var(--accent);
+  background: rgba(138, 116, 238, 0.08);
+  pointer-events: none;
+}
+.canvas-sel-bounds {
+  position: absolute;
+  z-index: 4;
+  border: 1px dashed color-mix(in srgb, var(--accent) 70%, transparent);
+  border-radius: 16px;
+  pointer-events: none;
+}
+.canvas-inline-input {
+  width: 100%;
+  min-width: 120px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.canvas-empty {
+  position: absolute;
+  top: 50%;
+  left: calc(50% + (var(--canvas-dock-shift, 0px)));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: center;
+  max-width: 340px;
+  color: var(--text-4);
+  font-size: var(--fs-13);
+  text-align: center;
+  translate: -50% -50%;
+  pointer-events: none;
+}
+.canvas-empty strong {
+  color: var(--text-2);
+  font-size: 15px;
+}
+.canvas-editor.has-side .canvas-empty {
+  --canvas-dock-shift: calc((var(--canvas-side-w, 340px) + 12px) / 2);
+}
+.canvas-center .design-missing {
+  position: absolute;
+  inset: 0;
+}
+
+/* «Файлы» в узкой панели: без своей карточки, «Обновить» и «Открыть папку» — значками. */
+.canvas-side .chat-files-pane {
+  background: transparent;
+  box-shadow: none;
+}
+.canvas-side .chat-code-bar > button {
+  gap: 0;
+  width: 30px;
+  padding: 0;
+  justify-content: center;
+  font-size: 0;
+}
+
+/* ——— Документ на доске: превью (выбран — прокручивается), открытый в ноде и развёрнутый ——— */
+.canvas-doc-preview.is-scroll {
+  overflow-y: auto;
+  -webkit-mask-image: none;
+  mask-image: none;
+  overscroll-behavior: contain;
+}
+.canvas-doc-tip {
+  margin: -2px 0 4px;
+  color: var(--text-4);
+  font-size: 11px;
+}
+.canvas-node.is-editing {
+  z-index: 3;
+}
+.canvas-node.is-editing .canvas-card {
+  box-shadow:
+    inset 0 0 0 1.5px var(--accent),
+    0 18px 50px -20px rgba(0, 0, 0, 0.9);
+}
+
+.canvas-doc {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  outline: none;
+  background: #161618;
+  cursor: auto;
+  user-select: text;
+}
+.canvas-doc-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 8px 8px 16px;
+  border-bottom: 1px solid var(--line);
+  user-select: none;
+}
+.canvas-doc-name {
+  overflow: hidden;
+  min-width: 0;
+  margin-right: auto;
+  color: var(--text-1);
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.canvas-doc-state {
+  flex: none;
+  color: var(--text-4);
+  font-size: 11.5px;
+}
+.canvas-doc-state.is-conflict,
+.canvas-doc-state.is-error {
+  color: var(--err);
+}
+.canvas-doc-btn {
+  flex: none;
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text-3);
+  cursor: pointer;
+}
+.canvas-doc-btn:hover,
+.canvas-doc-btn.is-on {
+  background: var(--bg-4);
+  color: var(--text-1);
+}
+.canvas-doc-count {
+  position: absolute;
+  top: 1px;
+  right: 0;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 7px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 14px;
+}
+.canvas-doc-conflict {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  background: color-mix(in srgb, var(--err) 14%, transparent);
+  color: var(--text-1);
+  font-size: 12.5px;
+}
+.canvas-doc-conflict button {
+  padding: 3px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-pill);
+  background: var(--bg-3);
+  color: var(--text-1);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.canvas-doc-main {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+.canvas-doc-body {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 18px 26px 40px;
+}
+.canvas-doc.is-wide .canvas-doc-body {
+  padding: 36px 48px 80px;
+}
+.canvas-doc-md {
+  max-width: 760px;
+  margin: 0 auto;
+  color: var(--text-1);
+  font-size: 14.5px;
+  line-height: 1.7;
+}
+.canvas-doc.is-wide .canvas-doc-md {
+  font-size: 15.5px;
+}
+.canvas-doc-md > :first-child {
+  margin-top: 0;
+}
+.canvas-doc-empty {
+  flex: 1;
+  padding: 24px;
+  color: var(--text-4);
+  font-size: 13px;
+}
+::highlight(pf-comment) {
+  background-color: rgba(226, 181, 62, 0.28);
+}
+::highlight(pf-comment-on) {
+  background-color: rgba(226, 181, 62, 0.6);
+}
+
+/* Комментарии — колонкой справа (в узкой ноде — поверх нижней части). */
+.canvas-doc-list {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  width: 300px;
+  min-height: 0;
+  border-left: 1px solid var(--line);
+  background: #111113;
+  user-select: none;
+}
+.canvas-node .canvas-doc:not(.is-wide) .canvas-doc-main {
+  position: relative;
+}
+.canvas-node .canvas-doc:not(.is-wide) .canvas-doc-list {
+  /* В ноде — поверх текста справа, текст не сжимается. */
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(280px, 80%);
+  box-shadow: -16px 0 30px -18px rgba(0, 0, 0, 0.9);
+}
+.canvas-doc-list-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 10px;
+}
+.canvas-doc-hint {
+  margin: 6px 4px;
+  color: var(--text-4);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.canvas-doc-note {
+  margin-bottom: 8px;
+  padding: 10px 10px 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #1a1a1d;
+  cursor: pointer;
+}
+.canvas-doc-note.is-on {
+  border-color: rgba(226, 181, 62, 0.7);
+}
+.canvas-doc-note.is-sent {
+  opacity: 0.75;
+}
+.canvas-doc-note blockquote,
+.canvas-doc-pop blockquote {
+  margin: 0 0 6px;
+  padding-left: 8px;
+  border-left: 2px solid rgba(226, 181, 62, 0.7);
+  color: var(--text-3);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.canvas-doc-note.is-gone blockquote {
+  border-left-color: var(--line-2);
+  text-decoration: line-through;
+}
+.canvas-doc-note p {
+  margin: 0;
+  color: var(--text-1);
+  font-size: 12.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+.canvas-doc-note-foot {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 4px;
+  color: var(--text-4);
+  font-size: 10.5px;
+}
+.canvas-doc-note-foot span {
+  margin-right: auto;
+}
+.canvas-doc-note-foot button {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-4);
+  cursor: pointer;
+}
+.canvas-doc-note-foot button:hover {
+  background: var(--bg-5);
+  color: var(--text-1);
+}
+.canvas-doc-fix {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 0 10px 10px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.canvas-doc-fix:disabled {
+  background: var(--bg-4);
+  color: var(--text-4);
+  cursor: default;
+}
+
+/* «Комментировать» у выделения и поле комментария — поверх всего, не в масштабе доски. */
+.canvas-doc-pop {
+  position: fixed;
+  z-index: 1000;
+  padding: 4px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  /* Сплошной фон: --bg-* в теме полупрозрачные, а под поповером — текст. */
+  background: #1d1d20;
+  box-shadow: 0 16px 40px -12px rgba(0, 0, 0, 0.8);
+}
+.canvas-doc-pop.is-writing {
+  width: 320px;
+  padding: 10px;
+}
+.canvas-doc-pop-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text-1);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.canvas-doc-pop-btn:hover {
+  background: var(--bg-5);
+}
+.canvas-doc-pop textarea {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  outline: none;
+  resize: vertical;
+  background: #121214;
+  color: var(--text-1);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.canvas-doc-pop textarea:focus {
+  border-color: var(--accent);
+}
+.canvas-doc-pop-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 8px;
+}
+.canvas-doc-pop-foot button {
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: #2a2a2e;
+  color: var(--text-1);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.canvas-doc-pop-foot button.is-primary {
+  background: var(--accent);
+  color: #fff;
+}
+.canvas-doc-pop-foot button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Развёрнутый документ: поверх доски, между шапкой и полем чата. */
+.canvas-doc-overlay {
+  position: absolute;
+  top: 64px;
+  right: 16px;
+  bottom: 92px;
+  z-index: 6;
+  overflow: hidden;
+  border: 1px solid var(--line-2);
+  border-radius: 16px;
+  box-shadow: 0 30px 80px -30px rgba(0, 0, 0, 0.95);
+}
+
+/* Визуальный редактор документа (ProseMirror). */
+.canvas-doc-editor .ProseMirror {
+  position: relative;
+  min-height: 100%;
+  outline: none;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+  font-variant-ligatures: none;
+  caret-color: var(--accent);
+}
+.canvas-doc-editor .ProseMirror-selectednode {
+  outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent);
+}
+.canvas-doc-editor .ProseMirror-hideselection *::selection {
+  background: transparent;
+}
+.canvas-doc-editor .ProseMirror li > p {
+  margin: 0;
+}
+.canvas-doc-editor .ProseMirror-gapcursor {
+  display: none;
+}
+
+button.canvas-doc-name {
+  padding: 3px 6px;
+  margin-left: -6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-align: left;
+  cursor: text;
+}
+button.canvas-doc-name:hover:not(:disabled) {
+  background: var(--bg-4);
+}
+.canvas-doc-rename {
+  min-width: 0;
+  flex: 0 1 360px;
+  margin-right: auto;
+  margin-left: -6px;
+  padding: 3px 6px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  outline: none;
+  background: #121214;
+  color: var(--text-1);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+/* ——— Сборка: задачи и устаревание ——— */
+.canvas-task {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  border-left: 3px solid var(--accent);
+}
+.canvas-task-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 8px 6px 12px;
+  color: var(--accent);
+  font-size: 12px;
+  user-select: none;
+}
+.canvas-task-head strong {
+  margin-right: auto;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.canvas-task-run {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.canvas-task-run:disabled {
+  background: #2a2a2e;
+  color: var(--text-3);
+  cursor: default;
+}
+.canvas-task .canvas-note,
+.canvas-task .canvas-note-edit {
+  flex: 1;
+  min-height: 0;
+}
+.canvas-task .canvas-note {
+  padding-top: 0;
+}
+
+/* Устарел: метка над правым верхним углом, размер — как на экране при любом масштабе. */
+.canvas-stale {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid rgba(226, 181, 62, 0.6);
+  border-radius: var(--r-pill);
+  background: #2a2412;
+  color: #f0c85a;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transform: translateY(calc(-100% - 6px)) scale(var(--k, 1));
+  transform-origin: right bottom;
+}
+.canvas-stale:hover:not(:disabled) {
+  background: #3a3115;
+}
+.canvas-stale.is-running {
+  cursor: default;
+  opacity: 0.85;
+}
+.canvas-stale-all {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  margin-left: 4px;
+  padding: 0 10px;
+  border: 1px solid rgba(226, 181, 62, 0.6);
+  border-radius: var(--r-pill);
+  background: #2a2412;
+  color: #f0c85a;
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.canvas-stale-all:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* ——— HTML-прототип ——— */
+.canvas-file.is-proto {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 0;
+}
+.canvas-file.is-proto > .canvas-file-head {
+  flex: none;
+  height: 34px;
+  padding: 0 12px;
+}
+.canvas-proto {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  /* Уменьшенный iframe в раскладке — полного размера: hidden дал бы прокрутить рамку (фокус, scrollIntoView). */
+  overflow: clip;
+  background: #fff;
+  border-radius: 0 0 10px 10px;
+}
+.canvas-proto-stage {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  /* Уменьшенный iframe в раскладке — полного размера: hidden дал бы прокрутить рамку (фокус, scrollIntoView). */
+  overflow: clip;
+}
+.canvas-proto iframe {
+  display: block;
+  border: 0;
+  background: #fff;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+/* Выбрана — страницу можно трогать (таскают ноду за шапку). */
+.canvas-proto.is-live iframe {
+  pointer-events: auto;
+}
+
+.canvas-protoview .canvas-doc-head {
+  gap: 8px;
+}
+.canvas-proto-sizes {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+  padding: 2px;
+  border-radius: var(--r-pill);
+  background: #111113;
+}
+.canvas-proto-sizes button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--text-3);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.canvas-proto-sizes button.is-on {
+  background: #2a2a2e;
+  color: var(--text-1);
+}
+.canvas-protoview-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.canvas-protoview-stage {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  justify-content: center;
+  padding: 24px;
+  overflow: hidden;
+  background: #0d0d0f;
+}
+.canvas-protoview-frame {
+  position: relative;
+  flex: none;
+  overflow: hidden;
+  /* Уменьшенный iframe в раскладке — полного размера: hidden дал бы прокрутить рамку (фокус, scrollIntoView). */
+  overflow: clip;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 20px 60px -20px rgba(0, 0, 0, 0.9);
+}
+.canvas-protoview-frame iframe {
+  display: block;
+  border: 0;
+  background: #fff;
+  transform-origin: 0 0;
+}
+.canvas-proto-pick {
+  position: absolute;
+  inset: 0;
+  cursor: crosshair;
+  background: rgba(124, 92, 255, 0.06);
+  outline: 2px dashed rgba(124, 92, 255, 0.6);
+  outline-offset: -2px;
+}
+.canvas-proto-draft {
+  position: absolute;
+  z-index: 2;
+  width: 280px;
+  margin-top: 12px;
+  padding: 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: #1d1d20;
+  box-shadow: 0 16px 40px -12px rgba(0, 0, 0, 0.9);
+}
+.canvas-proto-dot {
+  position: absolute;
+  top: -17px;
+  width: 10px;
+  height: 10px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.canvas-proto-draft textarea {
+  width: 100%;
+  margin-top: 6px;
+  resize: none;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: #111113;
+  color: var(--text-1);
+  font: inherit;
+  font-size: 13px;
+  padding: 6px 8px;
+}
+.canvas-proto-target {
+  color: var(--text-3);
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 11px;
+  word-break: break-all;
+}
+.canvas-protoview .canvas-doc-btn.is-text {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: auto;
+  padding: 0 10px;
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.canvas-protoview .canvas-doc-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Карточка (таблица, график, числа) — та же, что в чате, без кнопок и форм. */
+.canvas-uicard {
+  height: 100%;
+  overflow: auto;
+  padding: 4px 6px;
+}
+.canvas-uicard .chat-ui {
+  margin: 0;
+  padding: var(--s-2);
+  background: transparent;
+  box-shadow: none;
+  max-width: none;
+}
+.canvas-uicard-far {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  font-size: 28px;
+  font-weight: 600;
+  color: var(--text-2);
+  text-align: center;
+  padding: 12px;
+}
+
+/* ——— Вопросы: список «вопрос — ответ» в одной ноде ——— */
+.canvas-qa {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  border-left: 3px solid var(--wait);
+}
+.canvas-qa.is-done {
+  border-left-color: var(--ok);
+}
+.canvas-qa-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 8px 6px 12px;
+  color: var(--wait);
+  font-size: 12px;
+  user-select: none;
+}
+.canvas-qa.is-done .canvas-qa-head {
+  color: var(--ok);
+}
+.canvas-qa-head strong {
+  font-weight: 600;
+}
+/* Название списка: щелчок — переименовать (по списку на ТЗ или тему). */
+.canvas-qa-title {
+  overflow: hidden;
+  min-width: 0;
+  padding: 1px 4px;
+  margin: -1px -4px;
+  border-radius: 6px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: text;
+}
+.canvas-qa-title:hover {
+  background: var(--bg-5);
+}
+.canvas-qa-title-field {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  background: var(--bg-2);
+  color: var(--text-1);
+  font: inherit;
+  font-weight: 600;
+}
+.canvas-qa-count {
+  flex: none;
+  margin-right: auto;
+  color: var(--text-3);
+}
+.canvas-qa-add,
+.canvas-qa-x {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+.canvas-qa-add:hover,
+.canvas-qa-x:hover {
+  background: var(--bg-5);
+  color: var(--text-1);
+}
+.canvas-qa-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0 10px 10px 12px;
+  overflow: auto;
+  list-style: none;
+}
+.canvas-qa-item {
+  padding: 8px 0;
+  border-top: 1px solid var(--line-1, rgba(255, 255, 255, 0.06));
+}
+.canvas-qa-item:first-child {
+  border-top: 0;
+}
+.canvas-qa-q {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.canvas-qa-n {
+  flex: none;
+  min-width: 14px;
+  padding-top: 1px;
+  color: var(--text-4);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.canvas-qa-q .canvas-qa-text {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-1);
+  font-size: 13px;
+  line-height: 1.45;
+  cursor: text;
+}
+.canvas-qa-item.is-answered .canvas-qa-q .canvas-qa-text {
+  color: var(--text-3);
+}
+.canvas-qa-q .canvas-qa-x {
+  flex: none;
+  margin-left: -6px;
+  width: 20px;
+  height: 20px;
+  opacity: 0;
+}
+.canvas-qa-item:hover .canvas-qa-x {
+  opacity: 1;
+}
+.canvas-qa-a {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 6px 0 0 22px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--ok-wash);
+  color: var(--ok);
+  font-size: 13px;
+}
+.canvas-qa-item.is-proposed .canvas-qa-a {
+  outline: 1px dashed color-mix(in srgb, var(--ok) 55%, transparent);
+  background: transparent;
+}
+.canvas-qa-a > svg {
+  flex: none;
+  margin-top: 3px;
+}
+.canvas-qa-a .canvas-qa-text {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-1);
+  cursor: text;
+}
+.canvas-qa-a .md p {
+  margin: 0;
+}
+.canvas-qa-field {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  background: var(--bg-2, #1b1b1e);
+  color: var(--text-1);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.45;
+  resize: none;
+}
+.canvas-qa-a .canvas-qa-field {
+  margin: -2px 0;
+}
+.canvas-qa-acts {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 6px;
+}
+.canvas-qa-btn {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: #2a2a2e;
+  color: var(--text-1);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.canvas-qa-btn.is-main {
+  background: var(--accent);
+  color: #fff;
+}
+.canvas-qa-btn.is-ghost {
+  background: transparent;
+  color: var(--text-3);
+}
+.canvas-qa-btn:disabled {
+  color: var(--text-3);
+  cursor: default;
+}
+.canvas-questions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  margin-left: 4px;
+  padding: 0 10px;
+  border: 1px solid color-mix(in srgb, var(--wait) 55%, transparent);
+  border-radius: var(--r-pill);
+  background: var(--wait-wash);
+  color: var(--wait);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}

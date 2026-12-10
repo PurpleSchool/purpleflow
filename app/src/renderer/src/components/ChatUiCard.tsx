@@ -2,7 +2,7 @@
 // Кнопка и отправка формы уходят агенту сообщением чата; после ответа человека карточка только для чтения.
 import { useEffect, useState, type ReactNode } from 'react';
 import type { ChatUiBlock, ChatUiField, ChatUiNote, ChatUiSurface } from '@purpleflow/core';
-import { CircleCheck, FileText, ImageOff, Info, LayoutPanelTop, OctagonAlert, Send, TriangleAlert } from 'lucide-react';
+import { CircleCheck, FileText, ImageOff, Info, LayoutPanelTop, OctagonAlert, Pin, Send, TriangleAlert } from 'lucide-react';
 import { Markdown } from './Markdown';
 import { Select } from './Dropdown';
 import { Lightbox } from './GeneratedMedia';
@@ -41,15 +41,30 @@ interface Ctx {
   answerable: boolean;
   onAnswer: (text: string) => void;
   onOpenFile?: (path: string, line?: number) => void;
+  /** Положить карточку на доску (чат доски); нет — кнопки нет. */
+  onPin?: (surface: ChatUiSurface) => void;
 }
+
+/** На доску есть что положить: что-то кроме кнопок, форм и картинок из папки чата. */
+const canPin = (s: ChatUiSurface) => s.blocks.some((b) => b.type !== 'buttons' && b.type !== 'form' && !(b.type === 'image' && !b.url));
 
 export function ChatUiCard({ surface, ...ctx }: Ctx & { surface: ChatUiSurface }) {
   return (
     <section className="chat-ui" aria-label={surface.title ?? 'Карточка агента'}>
-      {surface.title && (
+      {(surface.title || ctx.onPin) && (
         <header className="chat-ui-title">
           <LayoutPanelTop size={14} />
           <span>{surface.title}</span>
+          {ctx.onPin && canPin(surface) && (
+            <button
+              type="button"
+              className="chat-ui-pin"
+              onClick={() => ctx.onPin!(surface)}
+              title="Положить карточку на доску — без кнопок и форм"
+            >
+              <Pin size={13} /> На доску
+            </button>
+          )}
         </header>
       )}
       {surface.blocks.map((b, i) => (

@@ -23,7 +23,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type { AgentKind, ChatBgTask, ChatFile, ChatMessage, ProjectListItem } from '@purpleflow/core';
+import type { AgentKind, ChatBgTask, ChatFile, ChatMessage, ChatUiSurface, ProjectListItem } from '@purpleflow/core';
 import { AssistantMessage } from './ChatAnswer';
 import { BalanceStrip } from '../components/BillingCta';
 import { useMentions } from './ChatMentions';
@@ -120,6 +120,9 @@ export function ChatScreen({
   messageExtra,
   onMessages,
   layout = 'full',
+  insert,
+  purpose,
+  onPinCard,
 }: {
   chatId?: string;
   initialProject?: string;
@@ -135,6 +138,12 @@ export function ChatScreen({
    * картинка, рассуждения) — в меню «+» (у дизайна поле внизу холста, лента — в панели слева).
    */
   layout?: 'full' | 'feed' | 'pill';
+  /** Указатели, которые экран вокруг кладёт в поле чипами (у доски: «В чат» на выбранных нодах); n — номер вставки. */
+  insert?: { refs: { label: string; full: string }[]; n: number } | null;
+  /** Для улучшения промпта: о чём этот чат; по умолчанию встроенный — дизайн. */
+  purpose?: 'design' | 'chat';
+  /** Чат доски: «На доску» у карточек агента. */
+  onPinCard?: (surface: ChatUiSurface) => void;
 }) {
   const { state, go } = useStore();
   const settings = state.settings;
@@ -163,6 +172,17 @@ export function ChatScreen({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const list = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (!insert?.refs.length) return;
+    setText((t) => insert.refs.reduce((acc, r) => insertPick(acc, refToken(r.label, r.full)), t));
+    requestAnimationFrame(() => {
+      const box = input.current;
+      if (!box) return;
+      box.focus();
+      box.setSelectionRange(box.value.length, box.value.length);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- только новая вставка
+  }, [insert?.n]);
   /** Текст из очереди — обратно в поле (поверх уже набранного — над ним). */
   const editInCompose = (t: string) => {
     setText((cur) => (cur.trim() ? `${t}\n${cur}` : t));
@@ -577,7 +597,7 @@ export function ChatScreen({
   };
   const mention = useMentions({ text, setText, input, projectPath, onCommand: startGen });
   const typedImage = genFromText(text);
-  const promptPurpose = gen || typedImage ? 'image' : embedded ? 'design' : 'chat';
+  const promptPurpose = gen || typedImage ? 'image' : (purpose ?? (embedded ? 'design' : 'chat'));
   const improveChatPrompt = async (value: string, requestId: string) => {
     const body = typedImage?.text ?? value;
     const prefix = value.slice(0, value.length - body.length);
@@ -814,6 +834,7 @@ export function ChatScreen({
                       onAnswer={(t) => void send(t)}
                       chatId={chat?.id}
                       onOpenFile={embedded ? undefined : openFile}
+                      onPinCard={onPinCard}
                       onAllowMcp={(t, always) =>
                         chat && void bridge.core.allowChatMcp(chat.id, { ...t, always }).catch((e) => setError(cleanErr(e)))
                       }

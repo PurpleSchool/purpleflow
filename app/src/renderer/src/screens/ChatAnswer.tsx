@@ -23,7 +23,16 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import type { ChatBgTask, ChatMessage, ChatPart, ChatPermissionPart, ChatQuestion, ChatToolPart, ToolStatus } from '@purpleflow/core';
+import type {
+  ChatBgTask,
+  ChatMessage,
+  ChatPart,
+  ChatPermissionPart,
+  ChatQuestion,
+  ChatToolPart,
+  ChatUiSurface,
+  ToolStatus,
+} from '@purpleflow/core';
 import { GeneratedMedia } from '../components/GeneratedMedia';
 import { MediaOfferCard } from '../components/MediaOfferCard';
 import { BillingCard } from '../components/BillingCta';
@@ -46,6 +55,7 @@ export function AssistantMessage({
   onPermission,
   chatId,
   onOpenFile,
+  onPinCard,
 }: {
   m: ChatMessage;
   answerable: boolean;
@@ -53,6 +63,8 @@ export function AssistantMessage({
   chatId?: string;
   /** Ссылка на файл в карточке — во вкладку «Файлы»; нет — ссылки внутри проекта не открываются. */
   onOpenFile?: (path: string, line?: number) => void;
+  /** Чат доски: карточку можно положить на доску. */
+  onPinCard?: (surface: ChatUiSurface) => void;
   onAnswer: (text: string) => void;
   onAllowMcp?: (t: McpApproval, always: boolean) => void;
   /** Чат в режиме правок: отказ песочницы можно снять полным доступом. */
@@ -101,6 +113,7 @@ export function AssistantMessage({
                 answerable={answerable}
                 onAnswer={onAnswer}
                 onOpenFile={onOpenFile}
+                onPin={onPinCard}
               />
             );
           // Предложения (подписка, вход, включить картинки) — в конце ответа, ниже текста.

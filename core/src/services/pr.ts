@@ -10,6 +10,7 @@ import { isRunBranch } from '../ids.js';
 import type { Kernel } from '../kernel.js';
 
 import type { MergeCheck, PrDetails, PrFollowupItem, PrStatus, RunFile, RunRepo } from '../types.js';
+import { runBranchesOf } from './projects.js';
 import { getChangeDocs } from './runs.js';
 import { copyEnvFiles, envFilesOf } from './workspace.js';
 const MULTI_ROUND =
@@ -344,7 +345,8 @@ export async function listBranches(
   const r = k.mustLoad(id);
   const tools = await k.tools(['git']);
   const b = await new Git(tools.git, k.opts.env).branches(r.projectPath);
-  const branches = b.branches.filter((x) => x !== r.branch && !isRunBranch(x));
+  const known = runBranchesOf(k, r.projectPath);
+  const branches = b.branches.filter((x) => x !== r.branch && !isRunBranch(x, known));
   // Куда вливать по умолчанию: ветка, от которой начинали задачу, иначе main/master, иначе текущая.
   const from = r.baseBranch?.replace(/^origin\//, '');
   const suggested = [from, 'main', 'master', b.current].find((x): x is string => Boolean(x && branches.includes(x))) ?? branches[0] ?? null;

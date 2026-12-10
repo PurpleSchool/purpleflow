@@ -135,6 +135,7 @@ type ViewLike =
   | { name: 'project'; path: string }
   | { name: 'chat'; chatId?: string; project?: string }
   | { name: 'design'; chatId?: string; project?: string }
+  | { name: 'canvas'; chatId?: string; project?: string }
   | { name: 'new'; project?: string }
   | { name: 'home'; project?: string }
   | { name: 'run'; runId: string }
@@ -147,8 +148,14 @@ export function contextProject(
   runs: { id: string; projectPath: string }[],
 ): string | undefined {
   if (v.name === 'project' && 'path' in v) return v.path;
-  if ((v.name === 'chat' || v.name === 'design' || v.name === 'new' || v.name === 'home') && 'project' in v && v.project) return v.project;
-  if ((v.name === 'chat' || v.name === 'design') && 'chatId' in v && v.chatId) return chats.find((c) => c.id === v.chatId)?.projectPath;
+  if (
+    (v.name === 'chat' || v.name === 'design' || v.name === 'canvas' || v.name === 'new' || v.name === 'home') &&
+    'project' in v &&
+    v.project
+  )
+    return v.project;
+  if ((v.name === 'chat' || v.name === 'design' || v.name === 'canvas') && 'chatId' in v && v.chatId)
+    return chats.find((c) => c.id === v.chatId)?.projectPath;
   if (v.name === 'run' && 'runId' in v) return runs.find((r) => r.id === v.runId)?.projectPath;
   return undefined;
 }

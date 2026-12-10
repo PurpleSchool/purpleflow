@@ -1,5 +1,14 @@
 // Общее для экранов проектов и «Новой задачи»: загрузка и сохранение команд проекта, выбор проекта, режимы работы.
-import type { DetectedProject, ForgeRef, MultiRepo, ProjectConfig, ProjectListItem, RelatedRepo, Workspace } from '@purpleflow/core';
+import type {
+  DetectedProject,
+  ForgeRef,
+  MultiRepo,
+  ProjectConfig,
+  ProjectListItem,
+  RelatedRepo,
+  SpecsPlace,
+  Workspace,
+} from '@purpleflow/core';
 import { Check, ChevronDown, FolderGit2, FolderOpen, Minus, Plus, Settings2, TriangleAlert } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { shortPath } from '../../lib/format';
@@ -32,6 +41,10 @@ export interface LoadedProject {
   forge?: ForgeRef | null;
   /** Хук pre-commit репозитория — проверкой на стадии «Проверки»; по умолчанию включено. */
   gitHooks?: boolean;
+  /** Где живут спецификации OpenSpec: в коммитах или только у разработчика (.git/info/exclude). */
+  specs?: SpecsPlace;
+  /** Начало имени ветки задачи; пусто — purpleflow/. */
+  branchPrefix?: string;
 }
 export const projectName = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 /** Имя проекта в списках: у проекта из нескольких репозиториев — его верхняя папка. */
@@ -58,6 +71,8 @@ export async function loadProject(dir: string): Promise<LoadedProject> {
       related: cfg.relatedRepos ?? [],
       forge: cfg.forge ?? null,
       gitHooks: cfg.gitHooks !== false,
+      specs: cfg.specs ?? 'repo',
+      branchPrefix: cfg.branchPrefix ?? '',
     };
   }
   const from = det.detectedFrom ? `по ${det.detectedFrom}` : '';
@@ -72,7 +87,20 @@ export async function loadProject(dir: string): Promise<LoadedProject> {
   };
 }
 export function saveLoaded(
-  p: Pick<LoadedProject, 'cmds' | 'notes' | 'workspace' | 'visualNotes' | 'envFiles' | 'quickTest' | 'prepare' | 'related' | 'gitHooks'> & {
+  p: Pick<
+    LoadedProject,
+    | 'cmds'
+    | 'notes'
+    | 'workspace'
+    | 'visualNotes'
+    | 'envFiles'
+    | 'quickTest'
+    | 'prepare'
+    | 'related'
+    | 'gitHooks'
+    | 'specs'
+    | 'branchPrefix'
+  > & {
     path: string;
     /** Не передан — участники проекта остаются прежними; null — проект снова из одного репозитория. */
     multi?: MultiRepo | null;
@@ -94,6 +122,8 @@ export function saveLoaded(
     forge: p.forge,
     workspace: p.workspace,
     gitHooks: p.gitHooks !== false,
+    specs: p.specs,
+    branchPrefix: p.branchPrefix,
     notes: { setup: p.notes.setup, lint: p.notes.lint, test: p.notes.test, run: p.notes.run },
     ...(p.multi !== undefined ? { multiRepo: p.multi } : {}),
   });

@@ -12,6 +12,7 @@ import { SettingsScreen } from './screens/settings/SettingsScreen';
 import { WelcomeScreen } from './screens/Welcome';
 import { startDesignRenderService } from './lib/designRender';
 import { DesignScreen } from './screens/Design';
+import { CanvasScreen } from './screens/Canvas';
 import { ChatScreen } from './screens/Chat';
 import { FirstProjectScreen } from './screens/FirstProject';
 import { bridge } from './lib/api';
@@ -39,8 +40,8 @@ export function App() {
     v.name === 'chat'
       ? // Новый чат из разных проектов — разные экраны: иначе проект первого так и останется выбранным.
         `chat:${v.chatId ?? `new:${v.project ?? ''}`}`
-      : v.name === 'design'
-        ? `design:${v.chatId ?? `new:${v.project ?? ''}`}`
+      : v.name === 'design' || v.name === 'canvas'
+        ? `${v.name}:${v.chatId ?? `new:${v.project ?? ''}`}`
         : v.name === 'run'
           ? `run:${v.runId}`
           : v.name === 'project'
@@ -147,7 +148,7 @@ export function App() {
 
   return (
     <div
-      className={`app os-${bridge.platform} ${collapsed ? 'is-collapsed' : ''} ${fullscreen ? 'is-fullscreen' : ''} ${v.name === 'design' && v.chatId ? 'is-design' : ''}`}
+      className={`app os-${bridge.platform} ${collapsed ? 'is-collapsed' : ''} ${fullscreen ? 'is-fullscreen' : ''} ${v.name === 'design' && v.chatId ? 'is-design' : ''} ${v.name === 'canvas' && v.chatId ? 'is-canvas' : ''}`}
     >
       <Sidebar collapsed={collapsed} onToggle={toggle} />
       {/* Вкладки браузера чатов: живут здесь, панель «Браузер» только показывает их на своём месте. */}
@@ -172,6 +173,7 @@ export function App() {
           {v.name === 'settings' && <SettingsScreen />}
           {v.name === 'chat' && <ChatScreen chatId={v.chatId} initialProject={v.project} initialText={v.text} />}
           {v.name === 'design' && <DesignScreen chatId={v.chatId} initialProject={v.project} />}
+          {v.name === 'canvas' && <CanvasScreen chatId={v.chatId} initialProject={v.project} />}
         </div>
       </main>
       <WhatsNewHost />

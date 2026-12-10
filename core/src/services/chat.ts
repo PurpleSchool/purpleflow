@@ -39,7 +39,9 @@ import { chatBrowser, closeChatBrowser } from './chatbrowser.js';
 import { appMcp } from './appmcp.js';
 import { UI_IMAGE_NAME, uiMcp, uiTurns } from './uimcp.js';
 import type { ExtraMcp } from '../agents/common.js';
-import { DESIGN_MCP_NAME, designEndpoint } from '../designbridge.js';
+import { CANVAS_MCP_NAME, DESIGN_MCP_NAME, canvasEndpoint, designEndpoint } from '../designbridge.js';
+import { canvasSummary } from '../canvasSummary.js';
+import { staleNodes } from '../canvasStale.js';
 import { getProjectConfig, knowledgeOf } from './projects.js';
 import { multiRepoOf } from './repos.js';
 
@@ -147,6 +149,7 @@ export function chatSummary(c: ChatFile, busy: boolean): ChatSummary {
     last,
     ...(c.titling ? { titling: true } : {}),
     ...(c.design ? { design: { file: c.design.file, ...(fs.existsSync(c.design.file) ? {} : { missing: true }) } } : {}),
+    ...(c.canvas ? { canvas: { file: c.canvas.file, ...(fs.existsSync(c.canvas.file) ? {} : { missing: true }) } } : {}),
   };
 }
 
@@ -187,6 +190,8 @@ export async function createChat(
     dirs?: string[];
     /** Сессия дизайна: макет .pen. Проект — тот, в чьей папке лежит файл (иначе без проекта). */
     designFile?: string;
+    /** Сессия доски: файл .canvas. Проект — как у дизайна. */
+    canvasFile?: string;
   },
 ): Promise<ChatFile> {
   const now = new Date().toISOString();
@@ -199,17 +204,25 @@ export async function createChat(
     if (!fs.existsSync(designFile)) throw new Error('Файл макета не найден');
     if (projectPath && !isInside(designFile, projectPath)) projectPath = undefined;
   }
+  const canvasFile = !designFile && o.canvasFile ? path.resolve(o.canvasFile) : undefined;
+  if (canvasFile) {
+    if (!canvasFile.toLowerCase().endsWith('.canvas')) throw new Error('Доска — файл .canvas');
+    if (!fs.existsSync(canvasFile)) throw new Error('Файл доски не найден');
+    if (projectPath && !isInside(canvasFile, projectPath)) projectPath = undefined;
+  }
+  const sessionFile = designFile ?? canvasFile;
   const chat: ChatFile = {
     id: `chat-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`,
-    title: designFile ? path.basename(designFile, path.extname(designFile)) : 'Новый чат',
+    title: sessionFile ? path.basename(sessionFile, path.extname(sessionFile)) : 'Новый чат',
     projectPath,
     agent,
     model: o.model ?? '',
-    effort: effortFor(agent, o.effort ?? (designFile ? DESIGN_EFFORT : undefined)),
+    effort: effortFor(agent, o.effort ?? (sessionFile ? DESIGN_EFFORT : undefined)),
     edits: o.edits ?? true,
     ...((o.edits ?? true) && o.fullAccess ? { fullAccess: true } : {}),
     ...(o.dirs?.length ? { dirs: contextDirs(o.dirs, projectPath) } : {}),
     ...(designFile ? { design: { file: designFile } } : {}),
+    ...(canvasFile ? { canvas: { file: canvasFile } } : {}),
     createdAt: now,
     updatedAt: now,
     messages: [],
@@ -356,6 +369,7 @@ function systemPrompt(k: Kernel, chat: ChatFile, cwd: string): string {
   // искал скриншоты по всему диску (find /).
   s += `\n\nФайлы, которые человек прикладывает к сообщениям (скриншоты, документы), лежат в ${path.join(chatFilesDir(k, chat.id), 'files')}: потерял путь вложения — смотри там, не ищи по диску.`;
   if (chat.design) s += `\n\n${designBlock(k, chat.design.file, Boolean(designEndpoint(chat.id, 'x', chat.design.file)))}`;
+  if (chat.canvas) s += `\n\n## Сессия доски\n\nДоска этой сессии — файл ${chat.canvas.file}.\n\n${k.prompts.raw('chat-canvas.md')}`;
   if (chat.projectPath) {
     const kn = knowledgeOf(k, chat.projectPath);
     const lessons = kn.lessons?.map((l) => `- ${l.text}`).join('\n');
@@ -363,6 +377,29 @@ function systemPrompt(k: Kernel, chat: ChatFile, cwd: string): string {
     if (lessons) s += `\n\n## Уроки прошлых прогонов\n\n${lessons}`;
   }
   return s;
+}
+
+/** Инструменты MCP доски (app/src/main/canvasMcp.ts): вызываются без подтверждения. */
+export const CANVAS_TOOL_NAMES = [
+  'canvas_overview',
+  'canvas_get',
+  'canvas_add',
+  'canvas_update',
+  'canvas_remove',
+  'canvas_mark_built',
+  'canvas_proto_kit',
+  'canvas_questions',
+];
+
+/** Сводка доски в ход: какая она сейчас (человек мог переложить её между ходами). Не прочлась — ничего. */
+function canvasBlock(file: string, root?: string): string {
+  try {
+    const doc = JSON.parse(fs.readFileSync(file, 'utf8')) as { nodes?: unknown; edges?: unknown };
+    const stale = staleNodes(doc, file, root);
+    return `\n\n## Доска сейчас\n\n${canvasSummary(doc, { name: path.basename(file), max: 6000, stale })}`;
+  } catch {
+    return '';
+  }
 }
 
 /** Инструменты MCP дизайна (см. app/src/main/design.ts): вызываются без подтверждения. */
@@ -625,7 +662,8 @@ async function turn(k: Kernel, chat: ChatFile, batch: ChatMessage[], compact = f
     const agent = enabledAgent(s, chat.agent);
     const tools = await k.tools([agent]);
     // Сессия дизайна без проекта работает в папке макета — рядом его картинки.
-    const cwd = chat.projectPath ?? (chat.design ? path.dirname(chat.design.file) : path.join(chatFilesDir(k, id), 'work'));
+    const board = chat.design?.file ?? chat.canvas?.file;
+    const cwd = chat.projectPath ?? (board ? path.dirname(board) : path.join(chatFilesDir(k, id), 'work'));
     fs.mkdirSync(cwd, { recursive: true });
     // Что изменилось за ход — только для чата с правками в git-репозитории.
     const git =
@@ -687,6 +725,7 @@ async function turn(k: Kernel, chat: ChatFile, batch: ChatMessage[], compact = f
     const mentioned = findMentions(said, cwd, listSkills({ projectPath: chat.projectPath, userConfig: Boolean(s.userConfig) }));
     prompt += mentionsBlock({ ...mentioned, files: mentioned.files.filter((f) => !/\.pen$/i.test(f)) });
     prompt += mockupBlock(k, mockups);
+    if (chat.canvas && !compact) prompt += canvasBlock(chat.canvas.file, chat.projectPath || undefined);
     if (browser) prompt += `\n\n${browser.note}`;
     // Сжатие — встроенная команда CLI: только она, без истории и вложений.
     if (compact) prompt = '/compact';
@@ -696,6 +735,8 @@ async function turn(k: Kernel, chat: ChatFile, batch: ChatMessage[], compact = f
     // Сессия дизайна: MCP-сервер редактора — адрес подписан на этот ход (по нему отменяются правки хода);
     // сам файл агенту текстом не править — только инструментами, иначе он и редактор затрут друг друга.
     const designUrl = chat.design && !compact ? designEndpoint(chat.id, answer.id, chat.design.file) : null;
+    // Сессия доски: MCP доски на этот ход — агент кладёт и правит ноды через хозяина доски в приложении.
+    const canvasUrl = chat.canvas && !compact ? canvasEndpoint(chat.id, answer.id, chat.canvas.file, chat.projectPath || undefined) : null;
     // MCP хода: редактор макета (сессия дизайна) или макеты на чтение, плюс запуск приложения проекта.
     const mcp: ExtraMcp[] = [
       ...(designUrl
@@ -703,16 +744,18 @@ async function turn(k: Kernel, chat: ChatFile, batch: ChatMessage[], compact = f
         : mockups.length
           ? mockupMcp(chat.id, answer.id, mockups)
           : []),
+      ...(canvasUrl ? [{ name: CANVAS_MCP_NAME, url: canvasUrl, tools: CANVAS_TOOL_NAMES }] : []),
       ...(app ? [app] : []),
       ...(ui ? [ui] : []),
     ];
-    const denyEdit = designUrl ? [chat.design!.file] : mockups;
+    // Доску правит только её хозяин в окне (CanvasHost): правка файла агентом затёрлась бы следующим сохранением.
+    const denyEdit = designUrl ? [chat.design!.file] : chat.canvas ? [chat.canvas.file, ...mockups] : mockups;
     const common = {
       bin: tools[agent],
       cwd,
       ...(mcp.length ? { mcp } : {}),
       ...(denyEdit.length ? { denyEdit } : {}),
-      ...(designUrl ? { noProjectDocs: true } : {}),
+      ...(designUrl || chat.canvas ? { noProjectDocs: true } : {}),
       env: browser?.env ?? k.opts.env,
       model,
       effort,
@@ -1224,6 +1267,39 @@ export async function listDesignFiles(k: Kernel, projectPath: string): Promise<{
     })
     .filter((f): f is { path: string; mtime: number; size: number } => Boolean(f))
     .sort((a, b) => b.mtime - a.mtime);
+}
+
+/** Доски .canvas проекта — так же, как макеты: из списка «@», свежие первыми. */
+export async function listCanvasFiles(k: Kernel, projectPath: string): Promise<{ path: string; mtime: number; size: number }[]> {
+  const files = (await listChatFiles(k, projectPath)).filter((f) => f.toLowerCase().endsWith('.canvas'));
+  return files
+    .map((f) => {
+      const st = fs.statSync(path.join(projectPath, f), { throwIfNoEntry: false });
+      return st ? { path: f, mtime: st.mtimeMs, size: st.size } : null;
+    })
+    .filter((f): f is { path: string; mtime: number; size: number } => Boolean(f))
+    .sort((a, b) => b.mtime - a.mtime);
+}
+
+/** Пустая доска JSON Canvas — в стиле Obsidian (как её пишет окно: app/src/shared/canvas.ts, EMPTY_CANVAS). */
+const EMPTY_CANVAS = '{\n\t"nodes":[],\n\t"edges":[]\n}\n';
+
+/** Новая пустая доска. Существующий файл не перезаписывается. */
+export function newCanvasFile(file: string): string {
+  const target = file.toLowerCase().endsWith('.canvas') ? file : `${file}.canvas`;
+  if (fs.existsSync(target)) throw new Error('Такой файл уже есть');
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  writeAtomic(target, EMPTY_CANVAS);
+  return target;
+}
+
+/** Камера доски сессии — без события в окно: это не правка чата, а место, где человек остановился. */
+export function setChatCanvasView(k: Kernel, id: string, view: { camera?: { x: number; y: number; zoom: number } }): void {
+  const chat = read(k, id);
+  if (!chat?.canvas) return;
+  const c = view.camera;
+  chat.canvas.view = c && [c.x, c.y, c.zoom].every(Number.isFinite) ? { camera: { x: c.x, y: c.y, zoom: c.zoom } } : undefined;
+  writeAtomic(chatFile(k, chat.id), JSON.stringify(chat, null, 2));
 }
 
 /** Текст макета для холста. */

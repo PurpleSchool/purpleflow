@@ -102,6 +102,47 @@ test('commitAll: исключение файла из .gitignore не ломае
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('setLocalExclude: openspec/ из worktree не попадает в коммит, .gitignore не меняется, строка убирается', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'purpleflow-excl-'));
+  const g = (...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: dir }).toString();
+  g('init', '-q');
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'a\n');
+  g('add', '-A');
+  g('commit', '-qm', 'init');
+  const wt = path.join(dir, '..', `${path.basename(dir)}-wt`);
+  g('worktree', 'add', '-q', '-b', 'run', wt);
+  const git = new Git('git', process.env);
+  // Пишем из worktree — правило ложится в общий .git/info/exclude.
+  assert.equal(await git.setLocalExclude(wt, '/openspec/', true), true);
+  assert.equal(await git.setLocalExclude(wt, '/openspec/', true), false);
+  fs.mkdirSync(path.join(wt, 'openspec/changes/x'), { recursive: true });
+  fs.writeFileSync(path.join(wt, 'openspec/changes/x/proposal.md'), '# x\n');
+  fs.writeFileSync(path.join(wt, 'b.txt'), 'b\n');
+  await git.commitAll(wt, 'x');
+  const show = (...a: string[]) => execFileSync('git', a, { cwd: wt }).toString();
+  assert.equal(show('show', '--name-only', '--format=', 'HEAD').trim(), 'b.txt');
+  assert.equal(fs.existsSync(path.join(dir, '.gitignore')), false);
+  assert.equal(await git.setLocalExclude(dir, '/openspec/', false), true);
+  assert.doesNotMatch(fs.readFileSync(path.join(dir, '.git/info/exclude'), 'utf8'), /openspec|PurpleFlow/);
+  fs.rmSync(wt, { recursive: true, force: true });
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('newBranchProblem: недопустимое имя и существующая ветка', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'purpleflow-br-'));
+  const g = (...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: dir }).toString();
+  g('init', '-q', '-b', 'main');
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'a\n');
+  g('add', '-A');
+  g('commit', '-qm', 'init');
+  const git = new Git('git', process.env);
+  assert.equal(await git.newBranchProblem(dir, 'feature/JIRA-12'), null);
+  assert.match((await git.newBranchProblem(dir, 'main'))!, /уже есть/);
+  assert.match((await git.newBranchProblem(dir, 'bad..name'))!, /Недопустимое/);
+  assert.match((await git.newBranchProblem(dir, '-x'))!, /Недопустимое/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('restoreFromBase: изменённый артефакт — из базы, новый — удалён, остальное не тронуто', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'purpleflow-git-'));
   const g = (...a: string[]) => execFileSync('git', a, { cwd: dir });

@@ -10,6 +10,7 @@ import { decide } from './gates.js';
 import { detectTools, which } from './env.js';
 import { Git } from './git.js';
 import { Kernel } from './kernel.js';
+import { traced } from './trace.js';
 import type { CoreOptions, Listener } from './runtime.js';
 import { getAttachment } from './services/attachments.js';
 import * as chat from './services/chat.js';
@@ -268,7 +269,11 @@ export class Orchestrator implements CoreApi {
       empty: empty || undefined,
       name: path.basename(dir),
     };
-    if (inside) return base;
+    if (inside) {
+      if (!base.isRepo) return base;
+      const specsTracked = (await git.trackedIn(dir, ['openspec']).catch(() => [])).length > 0;
+      return { ...base, specsTracked: specsTracked || undefined };
+    }
     const projectOf = projects.projectOfRoot(this.kernel, dir) ?? undefined;
     const nested = nestedRepos(dir);
     return { ...base, nested: nested.length ? nested : undefined, projectOf };
@@ -335,7 +340,9 @@ export class Orchestrator implements CoreApi {
     return projects.getProjectConfig(this.kernel, dir);
   }
   async saveProjectConfig(dir: string, cfg: ProjectConfigInput) {
-    return projects.saveProjectConfig(this.kernel, dir, cfg);
+    const saved = projects.saveProjectConfig(this.kernel, dir, cfg);
+    await projects.applySpecsPlace(this.kernel, dir).catch(traced('saveProjectConfig: openspec в info/exclude'));
+    return saved;
   }
   async detectForge(dir: string) {
     return projects.detectProjectForge(this.kernel, dir);
@@ -411,6 +418,15 @@ export class Orchestrator implements CoreApi {
   }
   async newDesignFile(file: string) {
     return chat.newDesignFile(file);
+  }
+  listCanvasFiles(projectPath: string) {
+    return chat.listCanvasFiles(this.kernel, projectPath);
+  }
+  async newCanvasFile(file: string) {
+    return chat.newCanvasFile(file);
+  }
+  async setChatCanvasView(id: string, view: { camera?: { x: number; y: number; zoom: number } }) {
+    chat.setChatCanvasView(this.kernel, id, view);
   }
   listChatFiles(projectPath: string) {
     return chat.listChatFiles(this.kernel, projectPath);
