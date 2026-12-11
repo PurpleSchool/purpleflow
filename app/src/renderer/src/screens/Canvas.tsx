@@ -25,6 +25,7 @@ import {
   Plus,
   Search,
   StickyNote,
+  Network,
   Trash2,
   TriangleAlert,
   X,
@@ -36,9 +37,14 @@ import {
 import type { ChatFile, ChatMessage, ChatUiSurface, ProjectListItem } from '@purpleflow/core';
 import {
   applyOps,
+  autoSides,
   boundsOf,
   freeSpot,
   kindOfPath,
+  mapFind,
+  mapMarkdown,
+  mapRoot,
+  mapWalk,
   newId,
   nodeKind,
   NODE_SIZE,
@@ -791,6 +797,32 @@ function CanvasEditor({ chatId }: { chatId: string }) {
     const items = [{ id: 'q1', q: '', state: 'open' as const }];
     addNode({ type: 'text', text: qaMarkdown(items), pf: { questions: items } }, NODE_SIZE.questions);
   };
+  const addMap = () => {
+    const root = { id: 'm1', t: '' };
+    // Пустая карта сама открывает правку темы.
+    addNode({ type: 'text', text: mapMarkdown(root), pf: { mindmap: root } }, NODE_SIZE.mindmap);
+  };
+  /** Ветка карты — заметкой справа от карты, со стрелкой от карты: ветка разрослась — думать о ней отдельно. */
+  const branchToNote = (id: string, item: string) => {
+    const map = doc?.nodes.find((n) => n.id === id);
+    const root = mapRoot(map);
+    const it = root && mapFind(root, item)?.item;
+    if (!doc || !map || !it) return;
+    const text = mapMarkdown(it).replace(/^# /, '### ');
+    const w = NODE_SIZE.note.w + 40;
+    const h = Math.max(NODE_SIZE.note.h, 60 + mapWalk(it).length * 22);
+    const at = freeSpot(doc, { x: map.x + map.width + 80, y: map.y }, w, h);
+    const node = orderNode({ id: newId(taken), type: 'text', text, x: at.x, y: at.y, width: w, height: h } as CanvasNode);
+    const sides = autoSides(rectOf(map), rectOf(node));
+    commit([
+      { op: 'add', node },
+      {
+        op: 'link',
+        edge: { id: newId(taken), fromNode: map.id, fromSide: sides.from, toNode: node.id, toSide: sides.to, label: it.t.slice(0, 40) },
+      },
+    ]);
+    setSelected([node.id]);
+  };
   const askQa = (id: string, qid: string) => doc && void ask(proposeMessage(doc, id, qid), [`${id}:${qid}`]);
   const addTask = () => {
     const n = addNode({ type: 'text', text: '', pf: { task: true } });
@@ -921,6 +953,7 @@ function CanvasEditor({ chatId }: { chatId: string }) {
             onRefresh={refreshNode}
             onRunTask={runTask}
             onAskQa={askQa}
+            onMapToNote={branchToNote}
             onOpenDoc={(id) => {
               // Панель выбранного не должна лечь на шапку документа.
               setSelected([]);
@@ -998,28 +1031,43 @@ function CanvasEditor({ chatId }: { chatId: string }) {
           </button>
           <DockBtn title="Крупнее (⌘+)" onClick={() => board.current?.zoomBy(1.2)} icon={<Plus size={14} />} />
           <DockBtn title="Показать всё (⇧1)" onClick={() => board.current?.fit()} icon={<Maximize size={14} />} />
-          {pendingQa > 0 && (
-            <button type="button" className="canvas-questions" title="Показать следующий открытый вопрос" onClick={nextQuestion}>
-              <CircleHelp size={14} /> Открытые вопросы ({pendingQa})
-            </button>
-          )}
-          {staleIds.length > 0 && (
-            <button
-              type="button"
-              className="canvas-stale-all"
-              disabled={working}
-              title="Агент обновит устаревшие ноды по порядку цепочки"
-              onClick={refreshAll}
-            >
-              <RefreshCw size={13} />
-              Обновить устаревшее ({staleIds.length})
-            </button>
-          )}
           <span className="canvas-dock-sep" />
           <div className="design-more" ref={moreRef}>
             <DockBtn title="Ещё" onClick={() => setMore(!more)} icon={<Ellipsis size={15} />} />
             {more && (
               <div className="design-menu" role="menu">
+                {pendingQa > 0 && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMore(false);
+                      nextQuestion();
+                    }}
+                  >
+                    <CircleHelp size={14} />
+                    <span>
+                      Открытые вопросы ({pendingQa})<small>Показать следующий открытый вопрос</small>
+                    </span>
+                  </button>
+                )}
+                {staleIds.length > 0 && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={working}
+                    onClick={() => {
+                      setMore(false);
+                      refreshAll();
+                    }}
+                  >
+                    <RefreshCw size={14} />
+                    <span>
+                      Обновить устаревшее ({staleIds.length})<small>Агент обновит ноды по порядку цепочки</small>
+                    </span>
+                  </button>
+                )}
+                {(pendingQa > 0 || staleIds.length > 0) && <span className="design-menu-sep" />}
                 {file && (
                   <button
                     type="button"
@@ -1069,6 +1117,12 @@ function CanvasEditor({ chatId }: { chatId: string }) {
             title="Новый документ .md рядом с доской"
             onClick={() => void addDocument()}
             icon={<FilePlus2 size={15} />}
+          />
+          <ToolBtn
+            label="Карта"
+            title="Карта: дерево идей вокруг темы. Enter — соседняя ветка, Tab — дочерняя"
+            onClick={addMap}
+            icon={<Network size={15} />}
           />
           <ToolBtn
             label="Задача для агента"

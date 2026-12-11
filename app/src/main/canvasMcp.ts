@@ -19,6 +19,10 @@ import {
   qaMarkdown,
   qaNewId,
   qaProps,
+  mapFromOutline,
+  mapProps,
+  mapRoot,
+  mapWalk,
   type QaItem,
   kindOfPath,
   newId,
@@ -77,7 +81,7 @@ export const CANVAS_TOOLS: { name: string; description: string; inputSchema: Jso
   {
     name: 'canvas_add',
     description: `Положить ноды и связи — одним вызовом (вся пачка — одна правка; ошибка откатывает всё).
-Ноды: type "note" (text — markdown), "card" — карточка: card — как у ui_show ({title?, blocks}: text, stats, table, chart, files, image по url; без кнопок и форм) — таблица, график, числа на доске, "questions" — список вопросов к человеку (questions: [{q, a?}] — a: твой предложенный ответ; label — название списка: к какому ТЗ или теме он; по списку на тему — новые вопросы той же темы добавляй в её список через canvas_questions), "task" — задача: поручение агенту в text, входы — стрелки в неё, результат — стрелка из неё, "file" (file — путь: абсолютный, от проекта или от папки доски; файл должен быть — документ сначала создай Write, потом клади), "link" (url), "group" — рамка (label; around: [id] — обвести эти ноды).
+Ноды: type "note" (text — markdown), "card" — карточка: card — как у ui_show ({title?, blocks}: text, stats, table, chart, files, image по url; без кнопок и форм) — таблица, график, числа на доске, "questions" — список вопросов к человеку (questions: [{q, a?}] — a: твой предложенный ответ; label — название списка: к какому ТЗ или теме он; по списку на тему — новые вопросы той же темы добавляй в её список через canvas_questions), "mindmap" — карта: дерево идей вокруг темы (outline — markdown: «# Тема», под ней вложенный список веток) — разложить тему, объём, варианты; "task" — задача: поручение агенту в text, входы — стрелки в неё, результат — стрелка из неё, "file" (file — путь: абсолютный, от проекта или от папки доски; файл должен быть — документ сначала создай Write, потом клади), "link" (url), "group" — рамка (label; around: [id] — обвести эти ноды).
 Место: x/y — точно; иначе near (id или ref соседа) и place: right|below|left|above — рядом, без наложений; иначе — справа от всей доски. Размер по умолчанию — по виду.
 ref — своё имя новой ноды: на него ссылаются near, around и связи в этом же вызове.
 Связи: from → to (id или ref), label — подпись. Стрелка значит «from — материал для to».`,
@@ -90,7 +94,8 @@ ref — своё имя новой ноды: на него ссылаются ne
             type: 'object',
             properties: {
               ref: { type: 'string' },
-              type: { type: 'string', enum: ['note', 'card', 'questions', 'task', 'file', 'link', 'group'] },
+              type: { type: 'string', enum: ['note', 'card', 'questions', 'mindmap', 'task', 'file', 'link', 'group'] },
+              outline: { type: 'string', description: 'Для type "mindmap": «# Тема» и вложенный список «- ветка»' },
               questions: {
                 type: 'array',
                 description: 'Для type "questions"',
@@ -124,7 +129,7 @@ ref — своё имя новой ноды: на него ссылаются ne
   {
     name: 'canvas_update',
     description:
-      'Поменять ноды (текст заметки, card карточки — целиком, подпись рамки, цвет, место, размер; null — убрать поле, например цвет) и связи (label, color). Одна правка на вызов.',
+      'Поменять ноды (текст заметки, card карточки — целиком, outline карты — целиком, подпись рамки, цвет, место, размер; null — убрать поле, например цвет) и связи (label, color). Одна правка на вызов.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -136,6 +141,7 @@ ref — своё имя новой ноды: на него ссылаются ne
               id: { type: 'string' },
               text: { type: 'string' },
               card: { type: 'object', description: 'Новая карточка целиком: {title?, blocks}' },
+              outline: { type: 'string', description: 'Карта целиком: «# Тема» и вложенный список' },
               label: { type: 'string' },
               url: { type: 'string' },
               color: colorProp,
@@ -291,6 +297,13 @@ function add(ctx: Ctx, args: Json): string {
       const c = boardCard(n.card);
       size = NODE_SIZE.card;
       node = { id, type: 'text', text: c.text, x: 0, y: 0, width: 0, height: 0, pf: { card: c.surface } };
+    } else if (type === 'mindmap') {
+      const root = mapFromOutline(str(n.outline) || str(n.text));
+      if (!root.t.trim() && !root.c?.length) throw new Error('Карта пуста: outline — «# Тема» и вложенный список');
+      const ws = mapWalk(root).length;
+      size = { w: NODE_SIZE.mindmap.w, h: Math.max(NODE_SIZE.mindmap.h, Math.min(1200, 80 + ws * 52)) };
+      node = { id, type: 'text', text: '', x: 0, y: 0, width: 0, height: 0 };
+      Object.assign(node, mapProps(node, root));
     } else if (type === 'questions') {
       const items: QaItem[] = [];
       for (const x of (Array.isArray(n.questions) ? n.questions : []) as Json[]) {
@@ -325,7 +338,7 @@ function add(ctx: Ctx, args: Json): string {
     } else if (type === 'group') {
       size = NODE_SIZE.group;
       node = { id, type: 'group', ...(str(n.label) ? { label: str(n.label) } : {}), x: 0, y: 0, width: 0, height: 0 };
-    } else throw new Error(`Неизвестный type: ${type} (note, card, questions, task, file, link, group)`);
+    } else throw new Error(`Неизвестный type: ${type} (note, card, questions, mindmap, task, file, link, group)`);
     let at: { x: number; y: number };
     let w = numOr(n.width, size.w);
     let h = numOr(n.height, size.h);
@@ -369,7 +382,7 @@ function add(ctx: Ctx, args: Json): string {
     }
     if (str(n.ref)) refs.set(str(n.ref), id);
     made.push(
-      `${str(n.ref) ? `${str(n.ref)} → ` : ''}[${id}] ${type === 'task' ? 'задача' : type === 'card' ? 'карточка' : type === 'questions' ? 'вопросы' : type === 'note' ? 'заметка' : type === 'group' ? 'рамка' : type === 'link' ? 'ссылка' : str(node.file)} (${at.x},${at.y} ${w}×${h})`,
+      `${str(n.ref) ? `${str(n.ref)} → ` : ''}[${id}] ${type === 'task' ? 'задача' : type === 'card' ? 'карточка' : type === 'questions' ? 'вопросы' : type === 'mindmap' ? 'карта' : type === 'note' ? 'заметка' : type === 'group' ? 'рамка' : type === 'link' ? 'ссылка' : str(node.file)} (${at.x},${at.y} ${w}×${h})`,
     );
   }
   const eIds = new Set(doc.edges.map((e) => e.id));
@@ -415,6 +428,10 @@ function update(ctx: Ctx, args: Json): string {
       props.text = c.text;
       props.pf = { ...node.pf, card: c.surface };
     } else if ('text' in n && isCard(node)) throw new Error(`[${id}] — карточка: меняй её через card, text — её копия`);
+    if ('outline' in n) {
+      if (!mapRoot(node)) throw new Error(`[${id}] — не карта: outline меняется только у карты`);
+      Object.assign(props, mapProps(node, mapFromOutline(str(n.outline))));
+    } else if ('text' in n && mapRoot(node)) throw new Error(`[${id}] — карта: меняй её через outline (целиком), text — её копия`);
     if ('text' in n && qaItems(node)) throw new Error(`[${id}] — вопросы: меняй их через canvas_questions, text — их копия`);
     if (Object.keys(props).length) ops.push({ op: 'set', id, props });
   }

@@ -287,7 +287,8 @@ export function touchedIds(ops: CanvasOp[]): string[] {
 
 // ——— Виды нод ———
 
-export type NodeKind = 'document' | 'note' | 'card' | 'questions' | 'image' | 'video' | 'prototype' | 'file' | 'link' | 'group' | 'canvas';
+export type NodeKind =
+  'document' | 'note' | 'card' | 'questions' | 'mindmap' | 'image' | 'video' | 'prototype' | 'file' | 'link' | 'group' | 'canvas';
 
 const IMAGE = /\.(png|jpe?g|webp|gif|svg|avif|bmp)$/i;
 const VIDEO = /\.(mp4|mov|webm|m4v|ogv)$/i;
@@ -363,6 +364,125 @@ export function qaProps(n: CanvasNode, items: QaItem[], title?: string): Record<
   return { pf, text: qaMarkdown(items, t) };
 }
 
+/**
+ * Карта (mind map) — заметка с pf.mindmap: дерево идей вокруг темы в одной ноде. text — его markdown-копия
+ * («# Тема» и вложенный список): её читают Obsidian, сводка доски и отпечатки сборки. Ветки — не стрелки доски:
+ * стрелки значат «материал для», а карта целиком может быть материалом для документа.
+ */
+export interface MapItem {
+  id: string;
+  t: string;
+  c?: MapItem[];
+  /** Ветка свёрнута (дети скрыты на доске, в копии и сводке — есть). */
+  fold?: boolean;
+}
+
+function mapClean(v: unknown, depth = 0): MapItem | null {
+  if (!v || typeof v !== 'object' || depth > 32) return null;
+  const o = v as Record<string, unknown>;
+  const id = String(o.id ?? '');
+  if (!id) return null;
+  const c = Array.isArray(o.c) ? o.c.map((x) => mapClean(x, depth + 1)).filter((x): x is MapItem => Boolean(x)) : [];
+  return { id, t: String(o.t ?? ''), ...(c.length ? { c } : {}), ...(o.fold === true && c.length ? { fold: true } : {}) };
+}
+
+/** Корень карты ноды; не карта — null. */
+export function mapRoot(n: CanvasNode | undefined): MapItem | null {
+  return n?.type === 'text' ? mapClean(n.pf?.mindmap) : null;
+}
+
+/** Все пункты карты по порядку (обход в глубину). */
+export function mapWalk(root: MapItem): MapItem[] {
+  return [root, ...(root.c ?? []).flatMap(mapWalk)];
+}
+
+/** Новый id пункта: m1, m2, … */
+export function mapNewId(root: MapItem): string {
+  const max = mapWalk(root).reduce((m, x) => Math.max(m, Number(/^m(\d+)$/.exec(x.id)?.[1] ?? 0)), 0);
+  return `m${max + 1}`;
+}
+
+/** Markdown-копия: «# Тема», под ней ветки вложенным списком. */
+export function mapMarkdown(root: MapItem): string {
+  const lines = [`# ${root.t.trim() || 'Карта'}`, ''];
+  const walk = (items: MapItem[] | undefined, depth: number) => {
+    for (const x of items ?? []) {
+      lines.push(`${'  '.repeat(depth)}- ${x.t.trim() || '…'}`);
+      walk(x.c, depth + 1);
+    }
+  };
+  walk(root.c, 0);
+  return lines.join('\n').trimEnd();
+}
+
+/**
+ * Карта из markdown-конспекта (так её пишет агент): «# Тема» — корень, вложенный список — ветки.
+ * Без заголовка: один пункт верхнего уровня — он и корень, иначе корень — «Карта».
+ */
+export function mapFromOutline(text: string): MapItem {
+  let n = 0;
+  const id = () => `m${++n}`;
+  let title: string | null = null;
+  const top: MapItem[] = [];
+  const stack: { indent: number; item: MapItem }[] = [];
+  for (const raw of text.replace(/\t/g, '  ').split('\n')) {
+    if (!raw.trim()) continue;
+    const m = /^(\s*)(?:[-*+]|\d+[.)])\s+(.*)$/.exec(raw);
+    // Первая строка не пунктом списка («# Тема» или просто «Тема») — корень.
+    if (!m && title === null && !top.length) {
+      title = raw
+        .trim()
+        .replace(/^#{1,6}\s+/, '')
+        .trim();
+      continue;
+    }
+    const indent = m ? m[1].length : (stack[stack.length - 1]?.indent ?? -2) + 2;
+    const t = (m ? m[2] : raw.trim()).trim();
+    if (!t) continue;
+    const item: MapItem = { id: '', t };
+    while (stack.length && stack[stack.length - 1].indent >= indent) stack.pop();
+    const parent = stack[stack.length - 1]?.item;
+    if (parent) (parent.c ??= []).push(item);
+    else top.push(item);
+    stack.push({ indent, item });
+  }
+  const root: MapItem =
+    title !== null
+      ? { id: '', t: title, ...(top.length ? { c: top } : {}) }
+      : top.length === 1
+        ? top[0]
+        : { id: '', t: 'Карта', ...(top.length ? { c: top } : {}) };
+  // id — по порядку обхода: m1 — корень.
+  for (const x of mapWalk(root)) x.id = id();
+  return root;
+}
+
+/** Правка карты: дерево и его копия в text — одной операцией. */
+export function mapProps(n: CanvasNode, root: MapItem): Record<string, unknown> {
+  return { pf: { ...n.pf, mindmap: root }, text: mapMarkdown(root) };
+}
+
+/** Где пункт: родитель и место среди детей; корень — parent null. */
+export function mapFind(root: MapItem, id: string): { item: MapItem; parent: MapItem | null; index: number } | null {
+  if (root.id === id) return { item: root, parent: null, index: 0 };
+  const walk = (p: MapItem): ReturnType<typeof mapFind> => {
+    for (const [i, x] of (p.c ?? []).entries()) {
+      if (x.id === id) return { item: x, parent: p, index: i };
+      const r = walk(x);
+      if (r) return r;
+    }
+    return null;
+  };
+  return walk(root);
+}
+
+/** Новая карта с правкой f над копией дерева (исходное не трогаем). */
+export function mapEdit(root: MapItem, f: (copy: MapItem) => void): MapItem {
+  const copy = structuredClone(root);
+  f(copy);
+  return copy;
+}
+
 /** Вид файла по расширению: .md — документ, картинки, видео, остальное — файл. */
 export function kindOfPath(p: string): Exclude<NodeKind, 'note' | 'link' | 'group'> {
   if (/\.(md|markdown)$/i.test(p)) return 'document';
@@ -374,7 +494,7 @@ export function kindOfPath(p: string): Exclude<NodeKind, 'note' | 'link' | 'grou
 }
 
 export function nodeKind(n: CanvasNode): NodeKind {
-  if (n.type === 'text') return isCard(n) ? 'card' : qaItems(n) ? 'questions' : 'note';
+  if (n.type === 'text') return isCard(n) ? 'card' : qaItems(n) ? 'questions' : mapRoot(n) ? 'mindmap' : 'note';
   if (n.type === 'link') return 'link';
   if (n.type === 'group') return 'group';
   if (n.type === 'file') return kindOfPath(String(n.file ?? ''));
@@ -387,6 +507,7 @@ export const NODE_SIZE: Record<NodeKind, { w: number; h: number }> = {
   note: { w: 260, h: 140 },
   card: { w: 520, h: 360 },
   questions: { w: 440, h: 360 },
+  mindmap: { w: 640, h: 420 },
   image: { w: 360, h: 260 },
   video: { w: 480, h: 300 },
   prototype: { w: 640, h: 440 },
@@ -480,6 +601,8 @@ export function nodeTitle(n: CanvasNode): string {
   if (n.type === 'link') return String(n.url);
   if (n.type === 'group') return String(n.label ?? 'Рамка');
   if (qaItems(n)) return qaTitle(n);
+  const map = mapRoot(n);
+  if (map) return map.t.trim() || 'Карта';
   const line = String(n.text ?? '')
     .split('\n')
     .map((l) => l.replace(/^#+\s*/, '').trim())

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { launch, makeSandbox, openRepoProject, quit } from './harness';
 
 // Сессия «Доска»: доска .canvas из проекта (формат Obsidian), ноды и связи на полотне, заметка двойным кликом,
@@ -20,6 +20,15 @@ ${NOTE_LINE},
 
 const onDisk = (file: string) =>
   JSON.parse(fs.readFileSync(file, 'utf8')) as { nodes: { id: string; type: string; text?: string; file?: string }[] };
+
+/** Пункт меню «Ещё» в шапке доски: открыть, проверить, закрыть. */
+async function expectMore(page: Page, name: RegExp): Promise<void> {
+  const more = page.getByRole('button', { name: 'Ещё', exact: true });
+  await more.click();
+  await expect(page.getByRole('menuitem', { name })).toBeVisible();
+  await more.click();
+  await expect(page.getByRole('menu')).toHaveCount(0);
+}
 
 test('доска: «Создать → Доска», ноды и связи, заметка, файл из «Файлов», ⌘Z, правка снаружи, «В чат», история и «Доски»', async () => {
   const box = makeSandbox();
@@ -446,7 +455,7 @@ test('сборка: задача «Запустить», результат и m
     const doc = board.locator('.canvas-node.is-document');
     await expect(doc.locator('.canvas-stale')).toHaveText('Устарел · Обновить');
     await expect(post.locator('.canvas-stale')).toHaveCount(0);
-    await expect(page.getByRole('button', { name: /Обновить устаревшее \(1\)/ })).toBeVisible();
+    await expectMore(page, /Обновить устаревшее \(1\)/);
     expect((await tool('canvas_overview', {})).text).toMatch(/\[d1\] документ docs\/lesson\.md .*УСТАРЕЛА — изменились n1/);
 
     // «Обновить» на уроке — агенту: что изменилось, материалы, mark_built.
@@ -470,7 +479,8 @@ test('сборка: задача «Запустить», результат и m
     await expect(post.locator('.canvas-stale')).toBeVisible();
 
     // «Обновить устаревшее» — по цепочке; пост — результат задачи: выполнить её заново.
-    await page.getByRole('button', { name: /Обновить устаревшее \(1\)/ }).click();
+    await page.getByRole('button', { name: 'Ещё', exact: true }).click();
+    await page.getByRole('menuitem', { name: /Обновить устаревшее \(1\)/ }).click();
     await expect
       .poll(() =>
         box
@@ -759,8 +769,11 @@ test('набор для прототипов: canvas_proto_kit кладёт _kit
     const big = view.frameLocator('iframe');
     // Набор поднялся (kit.js с defer) — виден ровно один экран.
     await expect(big.locator('[data-screen].pf-on')).toHaveCount(1);
-    await big.locator('#pay').click();
-    await expect(big.locator('.field.invalid .error-text')).toHaveText('Обязательное поле');
+    // После смены ширины iframe перезагружается: клик может попасть в страницу, где набор ещё не поднялся, — повторяем.
+    await expect(async () => {
+      await big.locator('#pay').click();
+      await expect(big.locator('.field.invalid .error-text')).toHaveText('Обязательное поле', { timeout: 1500 });
+    }).toPass({ timeout: 20_000 });
     await expect(big.locator('#ok')).toBeHidden();
     await big.locator('#email').fill('a@b.ru');
     await big.locator('#pay').click();
@@ -916,7 +929,7 @@ test('вопросы: списки «вопрос — ответ» (по одн�
     await expect(field).toBeFocused();
     await field.fill('Кто выставляет счёт?');
     await field.press('Enter');
-    await expect(page.getByRole('button', { name: /Открытые вопросы \(1\)/ })).toBeVisible();
+    await expectMore(page, /Открытые вопросы \(1\)/);
     await addQ.click();
     await field.fill('Какой лимит счёта?');
     await field.press('Enter');
@@ -925,7 +938,7 @@ test('вопросы: списки «вопрос — ответ» (по одн�
     await field.press('Escape');
     await expect(board.locator('.canvas-node.is-questions')).toHaveCount(1);
     await expect(board.locator('.canvas-qa-item')).toHaveCount(2);
-    await expect(page.getByRole('button', { name: /Открытые вопросы \(2\)/ })).toBeVisible();
+    await expectMore(page, /Открытые вопросы \(2\)/);
 
     // «Ответить» — ответ под вопросом, принят сразу.
     await item('q1').getByRole('button', { name: 'Ответить' }).click();
@@ -933,7 +946,7 @@ test('вопросы: списки «вопрос — ответ» (по одн�
     await field.press('Enter');
     await expect(item('q1')).toHaveClass(/is-answered/);
     await expect(item('q1').locator('.canvas-qa-a')).toContainText('Бухгалтер, вручную');
-    await expect(page.getByRole('button', { name: /Открытые вопросы \(1\)/ })).toBeVisible();
+    await expectMore(page, /Открытые вопросы \(1\)/);
     await expect
       .poll(() =>
         qaNode()
@@ -986,7 +999,7 @@ test('вопросы: списки «вопрос — ответ» (по одн�
     await item('q3').getByRole('button', { name: 'Отклонить' }).click();
     await expect(item('q3')).toHaveClass(/is-open/);
     await expect(item('q3').locator('.canvas-qa-a')).toHaveCount(0);
-    await expect(page.getByRole('button', { name: /Открытые вопросы \(1\)/ })).toBeVisible();
+    await expectMore(page, /Открытые вопросы \(1\)/);
     await expect
       .poll(() =>
         qaNode()
@@ -1083,6 +1096,137 @@ test('шапка и панели доски: «Сохранить» и ⌘S, и�
     const side = (await page.locator('.canvas-side').boundingBox())!;
     expect(side.width).toBeGreaterThanOrEqual(520);
     if (process.env.PURPLEFLOW_SHOTS) await page.screenshot({ path: path.join(process.env.PURPLEFLOW_SHOTS, 'pf-canvas-tools.png') });
+    expect(l.errors).toEqual([]);
+  } finally {
+    await quit(l);
+  }
+});
+
+test('карта: «Карта» в инструментах, ветки с клавиатуры, свернуть, удалить, «В заметку», агент — outline', async () => {
+  const box = makeSandbox();
+  fs.mkdirSync(path.join(box.repo, 'docs'));
+  fs.writeFileSync(path.join(box.repo, 'docs', 'lesson.md'), '# Урок 1\n');
+  const file = path.join(box.repo, 'docs', 'board.canvas');
+  fs.writeFileSync(file, BOARD);
+  const l = await launch(box);
+  const { page } = l;
+  try {
+    await page.getByRole('button', { name: 'Проекты' }).click();
+    await openRepoProject(page);
+    await page.getByRole('button', { name: 'Создать', exact: true }).first().click();
+    await page.getByRole('menuitem', { name: /Доска/ }).click();
+    await page
+      .getByRole('list', { name: 'Доски в проекте' })
+      .getByRole('button', { name: /board\.canvas/ })
+      .click();
+    const board = page.getByRole('application', { name: 'Доска' });
+    await expect(board.locator('.canvas-node.is-document')).toBeVisible();
+    type N = { id: string; text?: string; fromNode?: string; pf?: { mindmap?: unknown } };
+    const mapNode = () => (onDisk(file).nodes as N[]).find((n) => n.pf?.mindmap);
+
+    // Новая карта: тема сразу правится; Tab — дочерняя, Enter — готово, ещё Enter — соседняя.
+    await page
+      .getByRole('toolbar', { name: 'Добавить на доску' })
+      .getByRole('button', { name: /^Карта/ })
+      .click();
+    const map = board.locator('.canvas-node.is-mindmap');
+    await expect(map).toHaveCount(1);
+    const field = map.locator('input.canvas-map-field');
+    await expect(field).toBeFocused();
+    await field.fill('Оплата по счёту');
+    await field.press('Tab');
+    await expect(field).toBeFocused();
+    await field.fill('Кто платит');
+    await field.press('Enter');
+    await expect(field).toHaveCount(0);
+    await page.keyboard.press('Enter');
+    await field.fill('Документы');
+    await field.press('Tab');
+    await field.fill('счёт');
+    await field.press('Tab');
+    await field.fill('акт');
+    await field.press('Enter');
+    // ⇧Tab — «акт» на уровень выше (рядом с «счёт»? нет — рядом с его родителем «счёт» → под «Документы»).
+    await page.keyboard.press('Shift+Tab');
+    await expect.poll(() => mapNode()?.text).toBe('# Оплата по счёту\n\n- Кто платит\n- Документы\n  - счёт\n  - акт');
+
+    // Пустой новый пункт по Esc уходит; Delete убирает выбранную ветку, а не ноду доски.
+    const item = (t: string) => map.locator('.canvas-map-item', { hasText: new RegExp(`^${t}$`) });
+    await item('Кто платит').click();
+    await page.keyboard.press('Tab');
+    await expect(field).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(map.locator('.canvas-map-item')).toHaveCount(5);
+    await page.keyboard.press('Delete');
+    await expect(item('Кто платит')).toHaveCount(0);
+    await expect(map).toHaveCount(1);
+
+    // Мышью: «+» у ветки — снизу соседняя, справа дочерняя (видны под курсором и у выбранной).
+    await item('Документы').hover();
+    await map.getByRole('button', { name: 'Соседняя ветка: Документы' }).click();
+    await expect(field).toBeFocused();
+    await field.fill('Сроки');
+    await field.press('Enter');
+    await expect(item('Сроки')).toBeVisible();
+    await expect.poll(() => mapNode()?.text).toBe('# Оплата по счёту\n\n- Документы\n  - счёт\n  - акт\n- Сроки');
+    await page.keyboard.press('Delete');
+    await expect(item('Сроки')).toHaveCount(0);
+
+    // Пробел — свернуть ветку: дети скрыты, на ней — их число; щелчок по числу — развернуть.
+    await item('Документы').click();
+    await page.keyboard.press(' ');
+    await expect(item('счёт')).toHaveCount(0);
+    await map.getByRole('button', { name: 'Развернуть: 2' }).click();
+    await expect(item('счёт')).toBeVisible();
+
+    // «В заметку»: ветка — заметкой со стрелкой от карты.
+    await item('Документы').click();
+    await map.getByRole('button', { name: /В заметку/ }).click();
+    await expect.poll(() => (onDisk(file).nodes as N[]).some((n) => n.text === '### Документы\n\n- счёт\n- акт')).toBe(true);
+    const note = (onDisk(file).nodes as N[]).find((n) => n.text?.startsWith('### Документы'))!;
+    expect(
+      (onDisk(file) as unknown as { edges: N[] }).edges.some(
+        (e) => e.fromNode === mapNode()!.id && (e as { toNode?: string }).toNode === note.id,
+      ),
+    ).toBe(true);
+
+    await item('счёт').click();
+    if (process.env.PURPLEFLOW_SHOTS) await page.screenshot({ path: path.join(process.env.PURPLEFLOW_SHOTS, 'pf-canvas-map.png') });
+    // Агент: карта из outline, правка целиком, ветки в сводке; text у карты не правится.
+    const input = page.locator('.design-compose .chat-compose textarea');
+    await input.fill('Разложи тему');
+    await input.press('Enter');
+    await expect.poll(() => box.calls().some((c) => c.args.includes('--mcp-config'))).toBe(true);
+    const call = box.calls().find((c) => c.args.includes('--mcp-config'))!;
+    const cfg = JSON.parse(call.args[call.args.indexOf('--mcp-config') + 1]) as { mcpServers: Record<string, { url: string }> };
+    const url = cfg.mcpServers['purpleflow-canvas'].url;
+    let rid = 0;
+    const tool = async (name: string, args: object) => {
+      const r = await fetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: ++rid, method: 'tools/call', params: { name, arguments: args } }),
+      });
+      const j = (await r.json()) as { result: { content: { text: string }[]; isError?: boolean } };
+      return { text: j.result.content.map((c) => c.text).join('\n'), error: Boolean(j.result.isError) };
+    };
+    const added = await tool('canvas_add', { nodes: [{ type: 'mindmap', outline: '# Лендинг\n- Аудитория\n  - студенты\n- Блоки' }] });
+    expect(added.error, added.text).toBe(false);
+    await page.getByRole('button', { name: /^Показать всё/ }).click();
+    await expect(map).toHaveCount(2);
+    // Мелко — у карты только тема крупно.
+    await expect(map.filter({ hasText: 'Лендинг' })).toHaveCount(1);
+    const landing = () => (onDisk(file).nodes as N[]).find((n) => n.text?.startsWith('# Лендинг'));
+    await expect.poll(() => Boolean(landing())).toBe(true);
+    const id = landing()!.id;
+    expect(
+      (await tool('canvas_update', { nodes: [{ id, outline: '# Лендинг\n- Аудитория\n  - студенты\n  - выпускники\n- Блоки' }] })).error,
+    ).toBe(false);
+    await expect.poll(() => landing()?.text).toBe('# Лендинг\n\n- Аудитория\n  - студенты\n  - выпускники\n- Блоки');
+    expect((await tool('canvas_update', { nodes: [{ id, text: 'x' }] })).text).toContain('outline');
+    const overview = (await tool('canvas_overview', {})).text;
+    expect(overview).toContain(`[${id}] карта «Лендинг»: веток — 4`);
+    expect(overview).toContain('  - Аудитория\n    - студенты\n    - выпускники\n  - Блоки');
     expect(l.errors).toEqual([]);
   } finally {
     await quit(l);

@@ -29,6 +29,16 @@ function qaOf(n: Obj): Obj[] | null {
     : null;
 }
 
+/** Корень карты (pf.mindmap): {t, c?: [...]}; не карта — null. */
+function mapOf(n: Obj): Obj | null {
+  const pf = n.pf && typeof n.pf === 'object' ? (n.pf as Obj) : null;
+  const m = pf?.mindmap;
+  return m && typeof m === 'object' && !Array.isArray(m) ? (m as Obj) : null;
+}
+const mapKids = (x: Obj): Obj[] =>
+  Array.isArray(x.c) ? (x.c as unknown[]).filter((y): y is Obj => Boolean(y) && typeof y === 'object') : [];
+const mapSize = (x: Obj): number => mapKids(x).reduce((s, y) => s + 1 + mapSize(y), 0);
+
 export function canvasKind(n: Obj): string {
   const t = str(n.type);
   if (t === 'text') {
@@ -36,6 +46,7 @@ export function canvasKind(n: Obj): string {
     if (pf.task === true) return 'задача';
     if (pf.card && typeof pf.card === 'object') return 'карточка';
     if (Array.isArray(pf.questions)) return 'вопросы';
+    if (mapOf(n)) return 'карта';
     return 'заметка';
   }
   if (t === 'link') return 'ссылка';
@@ -53,6 +64,8 @@ export function canvasLabel(n: Obj, max = 80): string {
     const title = n.pf && typeof n.pf === 'object' ? str((n.pf as Obj).title).trim() : '';
     return `«${title || 'Вопросы'}»: ${qs.length} шт., ждут человека — ${wait}`;
   }
+  const map = mapOf(n);
+  if (map) return `«${clip(oneLine(str(map.t)) || 'Карта', 80)}»: веток — ${mapSize(map)}`;
   const card = t === 'text' && n.pf && typeof n.pf === 'object' ? (n.pf as Obj).card : null;
   if (card && typeof card === 'object') {
     // Карточка: заголовок и из чего состоит (таблица, график…) — сам текст агент возьмёт canvas_get.
@@ -171,6 +184,21 @@ export function canvasSummary(
     lines.push(
       `- [${str(n.id)}] ${canvasKind(n)} ${canvasLabel(n)} (${r.x},${r.y} ${r.w}×${r.h})${g ? ` в рамке ${str(g.id)}` : ''}${color ? `, цвет ${color}` : ''}${sel.has(str(n.id)) ? ' — выбрана' : ''}${built(n)}`,
     );
+    // Карта — ветками с отступом (до 60 строк; дальше — canvas_get).
+    const map = mapOf(n);
+    if (map) {
+      const out: string[] = [];
+      const walk = (x: Obj, depth: number) => {
+        for (const y of mapKids(x)) {
+          if (out.length >= 60) return;
+          out.push(`${'  '.repeat(depth + 1)}- ${clip(oneLine(str(y.t)), 120)}`);
+          walk(y, depth + 1);
+        }
+      };
+      walk(map, 0);
+      lines.push(...out);
+      if (mapSize(map) > out.length) lines.push(`  … ещё веток: ${mapSize(map) - out.length}`);
+    }
     // Вопросы — по пунктам: что открыто, что предложено, что решено.
     for (const x of qaOf(n) ?? []) {
       const st = str(x.state);

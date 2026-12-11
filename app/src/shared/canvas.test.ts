@@ -7,8 +7,17 @@ import {
   canvasFormat,
   freeSpot,
   kindOfPath,
+  mapEdit,
+  mapFind,
+  mapFromOutline,
+  mapMarkdown,
+  mapNewId,
+  mapProps,
+  mapRoot,
+  mapWalk,
   nodeKind,
   nodesInGroup,
+  nodeTitle,
   orderNode,
   parseCanvas,
   relPath,
@@ -137,4 +146,42 @@ test('стороны связи и относительные пути', () => {
   assert.equal(relPath('/p/boards', '/p/boards/a.md'), 'a.md');
   assert.equal(relPath('/p/boards', '/p/docs/a.md'), '../docs/a.md');
   assert.equal(relPath('C:\\p\\b', 'C:\\p\\b\\x\\y.png'), 'x/y.png');
+});
+
+test('карта: конспект → дерево → markdown и обратно, правки копией', () => {
+  const root = mapFromOutline('# Оплата по счёту\n\n- Кто платит\n  - юрлицо\n  - ИП\n- Документы\n  * счёт\n  * акт\n');
+  assert.equal(root.t, 'Оплата по счёту');
+  assert.deepEqual(
+    mapWalk(root).map((x) => `${x.id}:${x.t}`),
+    ['m1:Оплата по счёту', 'm2:Кто платит', 'm3:юрлицо', 'm4:ИП', 'm5:Документы', 'm6:счёт', 'm7:акт'],
+  );
+  const md = mapMarkdown(root);
+  assert.equal(md, '# Оплата по счёту\n\n- Кто платит\n  - юрлицо\n  - ИП\n- Документы\n  - счёт\n  - акт');
+  assert.deepEqual(mapFromOutline(md), root);
+  // Без заголовка: один верхний пункт — корень; несколько — корень «Карта».
+  assert.equal(mapFromOutline('- Тема\n  - a').t, 'Тема');
+  assert.equal(mapFromOutline('- a\n- b').t, 'Карта');
+  assert.equal(mapFromOutline('Тема\n- a').c?.[0].t, 'a');
+  assert.equal(mapNewId(root), 'm8');
+  const where = mapFind(root, 'm4')!;
+  assert.equal(where.parent?.id, 'm2');
+  assert.equal(where.index, 1);
+  const next = mapEdit(root, (r) => mapFind(r, 'm4')!.parent!.c!.splice(1, 1));
+  assert.equal(mapWalk(next).length, 6);
+  assert.equal(mapWalk(root).length, 7);
+  // Нода-карта: вид, название, мусор в pf.mindmap отбрасывается.
+  const n = {
+    id: 'n',
+    type: 'text',
+    x: 0,
+    y: 0,
+    width: 10,
+    height: 10,
+    text: md,
+    pf: { mindmap: { ...root, c: [...root.c!, 5, { t: 'без id' }] } },
+  } as CanvasNode;
+  assert.equal(nodeKind(n), 'mindmap');
+  assert.equal(nodeTitle(n), 'Оплата по счёту');
+  assert.equal(mapRoot(n)!.c!.length, 2);
+  assert.deepEqual(mapProps(n, root).text, md);
 });

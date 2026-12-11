@@ -31,7 +31,10 @@ import {
   qaItems,
   qaTitle,
   qaProps,
+  mapProps,
+  mapRoot,
   type QaItem,
+  type MapItem,
   newId,
   nodeKind,
   nodeTitle,
@@ -55,6 +58,7 @@ import { KIND_NAMES, isTask, nodeName, type StaleInfo } from '../lib/canvasRefs'
 import { Markdown } from './Markdown';
 import { ChatUiCard } from './ChatUiCard';
 import { QuestionsBody } from './CanvasQuestions';
+import { MindmapBody } from './CanvasMindmap';
 import type { ChatUiSurface } from '@purpleflow/core';
 
 export interface BoardCamera {
@@ -134,6 +138,8 @@ export interface CanvasBoardProps {
   onRunTask(id: string): void;
   /** Агента просят предложить ответ на вопрос qid ноды «Вопросы» id. */
   onAskQa(id: string, qid: string): void;
+  /** Ветку карты — отдельной заметкой на доске. */
+  onMapToNote(id: string, item: string): void;
 }
 
 export function CanvasBoard(p: CanvasBoardProps) {
@@ -401,7 +407,11 @@ export function CanvasBoard(p: CanvasBoardProps) {
     const abs = n.type === 'file' ? (p.resolved.get(String(n.file)) ?? null) : null;
     if ((nodeKind(n) === 'document' || nodeKind(n) === 'prototype') && abs) p.onOpenDoc(n.id);
     else if (isCard(n) || qaItems(n)) onSelect([n.id]);
-    else if (n.type === 'text' || n.type === 'group') {
+    else if (mapRoot(n)) {
+      // Карта правится внутри: фокус в неё — дальше Enter, Tab и стрелки работают по веткам.
+      onSelect([n.id]);
+      requestAnimationFrame(() => document.querySelector<HTMLElement>(`.canvas-node[data-id="${n.id}"] .canvas-map-view`)?.focus());
+    } else if (n.type === 'text' || n.type === 'group') {
       onSelect([n.id]);
       setEditing(n.id);
     } else if (n.type === 'link') window.open(String(n.url));
@@ -666,6 +676,8 @@ export function CanvasBoard(p: CanvasBoardProps) {
             runningQa={[...p.running].filter((k) => k.startsWith(`${n.id}:`)).map((k) => k.slice(n.id.length + 1))}
             onQa={(items, title) => commit([{ op: 'set', id: n.id, props: qaProps(n, items, title) }])}
             onAskQa={(qid) => p.onAskQa(n.id, qid)}
+            onMap={(root) => commit([{ op: 'set', id: n.id, props: mapProps(n, root) }])}
+            onMapToNote={(item) => p.onMapToNote(n.id, item)}
             onEditDone={(props) => {
               setEditing(null);
               if (props) commit([{ op: 'set', id: n.id, props }]);
@@ -827,6 +839,8 @@ const CanvasNodeView = memo(function CanvasNodeView({
   runningQa,
   onQa,
   onAskQa,
+  onMap,
+  onMapToNote,
 }: {
   node: CanvasNode;
   rect: Rect;
@@ -853,6 +867,8 @@ const CanvasNodeView = memo(function CanvasNodeView({
   /** title — переименовать список. */
   onQa(items: QaItem[], title?: string): void;
   onAskQa(qid: string): void;
+  onMap(root: MapItem): void;
+  onMapToNote(item: string): void;
 }) {
   const kind = nodeKind(node);
   const color = colorOf(node.color);
@@ -902,6 +918,8 @@ const CanvasNodeView = memo(function CanvasNodeView({
               </div>
             ) : qaItems(node) ? (
               <QuestionsBody items={qaItems(node)!} title={qaTitle(node)} far={far} running={runningQa} onItems={onQa} onAsk={onAskQa} />
+            ) : mapRoot(node) ? (
+              <MindmapBody root={mapRoot(node)!} far={far} onRoot={onMap} onToNote={onMapToNote} />
             ) : isTask(node) ? (
               <div className="canvas-task">
                 <div className="canvas-task-head">

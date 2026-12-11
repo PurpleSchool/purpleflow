@@ -16,6 +16,7 @@ export const KIND_NAMES: Record<NodeKind, string> = {
   note: 'Заметка',
   card: 'Карточка',
   questions: 'Вопросы',
+  mindmap: 'Карта',
   image: 'Картинка',
   video: 'Видео',
   prototype: 'Прототип',
