@@ -1,6 +1,6 @@
 // Главный экран: что делаем — чат, задачу через весь конвейер или дизайн. Три большие карточки и «Продолжить».
 // С проектом (клик по проекту в истории) — то же, но всё создаётся в нём, а «Продолжить» — только его записи.
-import { ArrowRight, ChevronRight, FolderGit2, FolderPlus, MessageSquare, PenTool, Workflow, X } from 'lucide-react';
+import { ArrowRight, ChevronRight, FolderGit2, FolderPlus, LayoutDashboard, MessageSquare, PenTool, Workflow, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { ChatKindIcon, chatKindName, chatRoute } from '../lib/chatKind';
 import { when } from '../lib/format';
@@ -21,7 +21,7 @@ function Card({
   shortcut,
   onOpen,
 }: {
-  kind: 'task' | 'chat' | 'design';
+  kind: 'task' | 'chat' | 'design' | 'canvas';
   title: string;
   desc: string;
   icon: ReactNode;
@@ -105,7 +105,7 @@ export function HomeScreen() {
           <Card
             kind="chat"
             title="Новый чат"
-            desc="Вопросы по коду и небольшие правки — без конвейера, сразу с агентом."
+            desc="Простые задачи, вопросы по проекту и удобная вёрстка — сразу с агентом."
             icon={<MessageSquare size={26} />}
             shortcut="newChat"
             onOpen={() => go({ name: 'chat', project })}
@@ -113,7 +113,7 @@ export function HomeScreen() {
           <Card
             kind="task"
             title="Создать задачу"
-            desc="Агенты ведут задачу до готового результата и показывают каждый шаг."
+            desc="Сложные задачи: агенты доводят их до результата и показывают каждый шаг."
             icon={<Workflow size={26} />}
             shortcut="newTask"
             onOpen={() => go({ name: 'new', project })}
@@ -121,10 +121,18 @@ export function HomeScreen() {
           <Card
             kind="design"
             title="Новый дизайн"
-            desc="Макет на холсте: правите сами или вместе с агентом, потом верстаете по нему."
+            desc="Создание дизайна: правите сами или вместе с агентом, потом верстаете по нему."
             icon={<PenTool size={26} />}
             shortcut="newDesign"
             onOpen={() => go({ name: 'design', project })}
+          />
+          <Card
+            kind="canvas"
+            title="Новая доска"
+            desc="Документы, прототипы и материалы на одном полотне — агент работает прямо на нём."
+            icon={<LayoutDashboard size={26} />}
+            shortcut="newCanvas"
+            onOpen={() => go({ name: 'canvas', project })}
           />
         </div>
         {/* Проект — реже, чем чат и задача: строкой под карточками, открывает мастер «папка → сканирование → готово». */}

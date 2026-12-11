@@ -647,7 +647,12 @@ export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
           () => go({ name: 'design' }),
           v.name === 'design' && !v.chatId,
         )}
-        {rail('Новая доска', <LayoutDashboard size={18} />, () => go({ name: 'canvas' }), v.name === 'canvas' && !v.chatId)}
+        {rail(
+          withShortcut('Новая доска', 'newCanvas', mac),
+          <LayoutDashboard size={18} />,
+          () => go({ name: 'canvas' }),
+          v.name === 'canvas' && !v.chatId,
+        )}
         {rail('Проекты', <FolderGit2 size={18} />, () => go({ name: 'projects' }), v.name === 'projects' || v.name === 'project')}
         <span className="grow" />
         {/* Что сейчас в работе: задачи (идут, в очереди, ждут вас) и чаты, где агент отвечает. Клик — раскрыть панель со списком. */}
@@ -717,7 +722,7 @@ export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
                   </span>
                   <span>
                     <strong>Чат</strong>
-                    <small>Вопросы и небольшие правки без конвейера</small>
+                    <small>Простые задачи и вопросы по проекту</small>
                   </span>
                   <MenuKbd id="newChat" />
                 </button>
@@ -737,8 +742,9 @@ export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
                   </span>
                   <span>
                     <strong>Доска</strong>
-                    <small>Документы и материалы на одном полотне</small>
+                    <small>Документы, прототипы и материалы на одном полотне</small>
                   </span>
+                  <MenuKbd id="newCanvas" />
                 </button>
                 <button role="menuitem" onClick={() => create('task')}>
                   <span className="side-kind is-run">

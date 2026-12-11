@@ -1,7 +1,7 @@
 // Горячие клавиши окна: один список — для обработчика, подсказок на кнопках, палитры команд и справки (⌘/).
 // Чистая логика без React: проверяется юнит-тестами.
 
-export type ShortcutId = 'palette' | 'help' | 'newChat' | 'newTask' | 'newDesign' | 'search' | 'toggleSidebar' | 'settings';
+export type ShortcutId = 'palette' | 'help' | 'newChat' | 'newTask' | 'newDesign' | 'newCanvas' | 'search' | 'toggleSidebar' | 'settings';
 
 export interface Combo {
   /** ⌘ на macOS, Ctrl на Windows и Linux. */
@@ -34,6 +34,8 @@ export const SHORTCUTS: Shortcut[] = [
   { id: 'newChat', title: 'Новый чат', group: 'Создать', combos: [{ mod: true, code: 'KeyN' }] },
   { id: 'newTask', title: 'Новая задача', group: 'Создать', combos: [{ mod: true, shift: true, code: 'KeyN' }] },
   { id: 'newDesign', title: 'Новый дизайн', group: 'Создать', combos: [{ mod: true, shift: true, code: 'KeyD' }] },
+  // ⌘⇧B — «board»; ⌘B без Shift остаётся за боковой панелью.
+  { id: 'newCanvas', title: 'Новая доска', group: 'Создать', combos: [{ mod: true, shift: true, code: 'KeyB' }] },
   { id: 'search', title: 'Поиск по истории', group: 'Навигация', combos: [{ mod: true, shift: true, code: 'KeyF' }] },
   { id: 'toggleSidebar', title: 'Скрыть или показать панель', group: 'Навигация', combos: [{ mod: true, code: 'KeyB' }] },
 ];

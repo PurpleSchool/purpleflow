@@ -1,4 +1,4 @@
-// Главный экран: три большие карточки — «Новый чат», «Создать задачу» и «Новый дизайн»; логотип возвращает сюда.
+// Главный экран: четыре карточки — «Новый чат», «Создать задачу», «Новый дизайн» и «Новая доска»; логотип возвращает сюда.
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import { launch, makeSandbox, quit } from './harness';
@@ -13,14 +13,16 @@ test('главный экран: «Создать задачу» и «Новый
     const chat = page.getByRole('button', { name: /^Новый чат/ });
     await expect(task).toBeVisible();
     await expect(chat).toBeVisible();
-    // Карточки появляются с анимацией — меряем после неё. Карточки квадратные.
+    // Карточки появляются с анимацией — меряем после неё. Карточки одной высоты.
     await page.waitForTimeout(700);
     const b = (await task.boundingBox())!;
-    expect(Math.abs(b.width - b.height)).toBeLessThan(2);
+    const c = (await page.locator('.home-card.is-canvas').boundingBox())!;
+    expect(Math.abs(b.height - c.height)).toBeLessThan(1);
     // Заголовки карточек на одной высоте, хоть описания и разной длины.
     const ty = async (kind: string) => (await page.locator(`.home-card.is-${kind} strong`).boundingBox())!.y;
     expect(Math.abs((await ty('task')) - (await ty('chat')))).toBeLessThan(1);
     expect(Math.abs((await ty('design')) - (await ty('chat')))).toBeLessThan(1);
+    expect(Math.abs((await ty('canvas')) - (await ty('chat')))).toBeLessThan(1);
     if (process.env.PURPLEFLOW_SHOTS) {
       await page.waitForTimeout(700);
       await page.screenshot({ path: path.join(box.root, '..', 'pf-home.png') });
@@ -29,6 +31,15 @@ test('главный экран: «Создать задачу» и «Новый
     // Третья карточка — «Новый дизайн»: выбор макета.
     await page.getByRole('button', { name: /^Новый дизайн/ }).click();
     await expect(page.getByRole('heading', { name: 'Новый дизайн' })).toBeVisible();
+    await page.getByRole('button', { name: 'Главная' }).click();
+
+    // Четвёртая — «Новая доска»; её же открывает ⌘⇧B.
+    await page.locator('.home-card.is-canvas').click();
+    await expect(page.getByRole('heading', { name: 'Новая доска' })).toBeVisible();
+    await page.getByRole('button', { name: 'Главная' }).click();
+    await expect(page.getByRole('heading', { name: 'Что делаем?' })).toBeVisible();
+    await page.keyboard.press('ControlOrMeta+Shift+B');
+    await expect(page.getByRole('heading', { name: 'Новая доска' })).toBeVisible();
     await page.getByRole('button', { name: 'Главная' }).click();
 
     await task.click();

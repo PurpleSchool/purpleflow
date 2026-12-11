@@ -95,6 +95,7 @@ export function App() {
     newChat: () => go({ name: 'chat', project: contextProject(state.view, state.chats, state.runs) }),
     newTask: () => go({ name: 'new', project: contextProject(state.view, state.chats, state.runs) }),
     newDesign: () => go({ name: 'design', project: contextProject(state.view, state.chats, state.runs) }),
+    newCanvas: () => go({ name: 'canvas', project: contextProject(state.view, state.chats, state.runs) }),
     toggleSidebar: () => toggle(),
     search: () => {
       // Поиск живёт в развёрнутой панели: свёрнута — сначала раскрываем.

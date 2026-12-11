@@ -77,18 +77,10 @@ export function CommandPalette({ onClose: closeNow, actions }: { onClose: () => 
       run: runAndClose(actions[id]),
     });
     const out: PaletteItem[] = [
-      act('newChat', 'Новый чат', MessageSquare, 'Вопросы и небольшие правки', 'создать chat'),
+      act('newChat', 'Новый чат', MessageSquare, 'Простые задачи и вопросы по проекту', 'создать chat'),
       act('newTask', 'Новая задача', Workflow, 'План, реализация, проверки и приёмка', 'создать task прогон'),
       act('newDesign', 'Новый дизайн', PenTool, 'Макет .pen', 'создать design макет'),
-      {
-        id: 'new-canvas',
-        group: 'Действия',
-        title: 'Новая доска',
-        hint: 'Документы и материалы на одном полотне',
-        icon: icon(LayoutDashboard),
-        keywords: 'создать canvas доска',
-        run: runAndClose(() => go({ name: 'canvas' })),
-      },
+      act('newCanvas', 'Новая доска', LayoutDashboard, 'Документы, прототипы и материалы на одном полотне', 'создать canvas доска'),
       act('search', 'Поиск по истории', Search, 'Чаты и задачи в боковой панели', 'найти'),
       act('toggleSidebar', 'Скрыть или показать панель', PanelLeft, undefined, 'sidebar боковая'),
       act('help', 'Горячие клавиши', Keyboard, 'Все сочетания клавиш', 'shortcuts клавиатура'),

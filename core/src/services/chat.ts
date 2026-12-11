@@ -223,6 +223,8 @@ export async function createChat(
     ...(o.dirs?.length ? { dirs: contextDirs(o.dirs, projectPath) } : {}),
     ...(designFile ? { design: { file: designFile } } : {}),
     ...(canvasFile ? { canvas: { file: canvasFile } } : {}),
+    // Дизайн и доска до первого запроса зовутся по файлу; по первому запросу модель даёт название по задаче.
+    ...(sessionFile ? { autoTitle: true } : {}),
     createdAt: now,
     updatedAt: now,
     messages: [],
@@ -447,6 +449,7 @@ export async function sendChat(k: Kernel, id: string, text: string, files: { nam
   if (!text.trim() && !files.length) throw new Error('Пустое сообщение');
   const chat = must(k, id);
   const attachments = saveAttachments(k, id, files);
+  const first = !chat.messages.some((m) => m.role === 'user');
   chat.messages.push({
     id: crypto.randomUUID(),
     role: 'user',
@@ -456,7 +459,14 @@ export async function sendChat(k: Kernel, id: string, text: string, files: { nam
     queued: true,
   });
   let naming = false;
-  if (chat.title === 'Новый чат' && text.trim()) {
+  // Дизайн и доска: первый запрос — название по задаче, а до ответа модели остаётся имя файла, не обрезок сообщения.
+  if ((chat.design || chat.canvas) && chat.autoTitle && first && text.trim()) {
+    if (k.opts.chatTitles !== false) {
+      chat.titling = true;
+      titlingNow.add(id);
+      naming = true;
+    }
+  } else if (chat.title === 'Новый чат' && text.trim()) {
     chat.title = text.trim().replace(/\s+/g, ' ').slice(0, 60);
     chat.autoTitle = true;
     // Название — сразу, отдельным быстрым запросом по первому сообщению, параллельно с ответом агента.

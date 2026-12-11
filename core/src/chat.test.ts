@@ -982,6 +982,40 @@ test('чат: название — сразу по первому сообщен
   assert.equal((await core.getChat(other.id))!.chat.title, 'Моё название');
 });
 
+test('дизайн и доска: до первого запроса — имя файла, по первому запросу — название по задаче', async () => {
+  const claude = async (o: AgentRunOptions) => {
+    if (/Придумай короткое название/.test(o.prompt)) {
+      await new Promise((r) => setTimeout(r, 30));
+      return { ok: true, text: 'Лендинг курса', usage: emptyUsage() };
+    }
+    return { ok: true, text: 'Готово', usage: emptyUsage() };
+  };
+  const core = makeCore({ claude }, { chatTitles: true });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'purpleflow-title-'));
+  fs.writeFileSync(path.join(dir, 'landing.pen'), '{}');
+  fs.writeFileSync(path.join(dir, 'board.canvas'), '{"nodes":[],"edges":[]}');
+  for (const o of [{ designFile: path.join(dir, 'landing.pen') }, { canvasFile: path.join(dir, 'board.canvas') }]) {
+    const chat = await core.createChat({ ...o, agent: 'claude' });
+    const was = chat.title;
+    assert.match(was, /^(landing|board)$/);
+    await core.sendChat(chat.id, 'сделай лендинг для курса по TypeScript');
+    // Пока модель думает — имя файла, а не обрезок сообщения.
+    assert.equal((await core.getChat(chat.id))!.chat.title, was);
+    await untilIdle(core, chat.id);
+    for (let i = 0; i < 100 && (await core.getChat(chat.id))!.chat.title === was; i++) await new Promise((r) => setTimeout(r, 20));
+    const named = (await core.getChat(chat.id))!.chat;
+    assert.equal(named.title, 'Лендинг курса');
+    assert.equal(named.autoTitle, undefined);
+    assert.equal(named.titling, undefined);
+  }
+  // Переименованную до первого запроса сессию модель не трогает.
+  const own = await core.createChat({ designFile: path.join(dir, 'landing.pen'), agent: 'claude' });
+  await core.updateChat(own.id, { title: 'Моя сессия' });
+  await core.sendChat(own.id, 'сделай шапку');
+  await untilIdle(core, own.id);
+  assert.equal((await core.getChat(own.id))!.chat.title, 'Моя сессия');
+});
+
 test('cleanTitle: первая строка без кавычек, разметки и точки', () => {
   assert.equal(cleanTitle('«Настройка CI».\nещё строка'), 'Настройка CI');
   assert.equal(cleanTitle('## Название: **Ревью PR**'), 'Ревью PR');

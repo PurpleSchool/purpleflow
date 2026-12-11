@@ -125,9 +125,11 @@ test('доска: «Создать → Доска», ноды и связи, з�
     await expect(page.locator('.canvas-side .chat-compose')).toBeVisible();
     await expect(page.locator('.design-compose')).toHaveCount(0);
 
+    // Первый запрос дал доске название по задаче (фейковая модель отвечает началом сообщения), а не по файлу.
+    await expect(page.getByLabel('Название сессии')).toHaveValue(/Допиши введение/);
     // История: строка «Доска», фильтр «Доски» — только сессии досок.
     const history = page.getByRole('navigation', { name: 'История' });
-    await expect(history.locator('.side-chat-row.is-canvas')).toContainText('board');
+    await expect(history.locator('.side-chat-row.is-canvas')).toContainText('Допиши введение');
     await page.locator('.side-filter').getByRole('tab', { name: /Доски/ }).click();
     await expect(history.locator('.side-run')).toHaveCount(1);
 

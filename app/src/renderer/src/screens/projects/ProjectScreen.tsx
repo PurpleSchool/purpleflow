@@ -64,6 +64,12 @@ export function ProjectScreen({ path, initialTab }: { path: string; initialTab?:
         <Button tone="ghost" icon={<MessageSquare size={15} />} onClick={() => go({ name: 'chat', project: path })}>
           Чат
         </Button>
+        <Button tone="ghost" icon={<PenTool size={15} />} onClick={() => go({ name: 'design', project: path })}>
+          Дизайн
+        </Button>
+        <Button tone="ghost" icon={<LayoutDashboard size={15} />} onClick={() => go({ name: 'canvas', project: path })}>
+          Доска
+        </Button>
         <Button tone="primary" icon={<Plus size={15} />} disabled={!repo} onClick={() => go({ name: 'new', project: path })}>
           Новая задача
         </Button>

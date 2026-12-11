@@ -251,8 +251,13 @@ function DesignPicker({ initialProject }: { initialProject?: string }) {
 type Loaded = { doc: PenDocument; ms: number } | { error: string; missing?: boolean } | null;
 
 function DesignEditor({ chatId }: { chatId: string }) {
-  const { go } = useStore();
+  const { go, state } = useStore();
   const [chat, setChat] = useState<ChatFile | null>(null);
+  // Название меняется и без этого экрана (модель по первому запросу, переименование в истории) — берём его из списка чатов.
+  const liveTitle = state.chats.find((c) => c.id === chatId)?.title;
+  useEffect(() => {
+    if (liveTitle) setChat((c) => (c && c.title !== liveTitle ? { ...c, title: liveTitle } : c));
+  }, [liveTitle]);
   const [loaded, setLoaded] = useState<Loaded>(null);
   const [selected, setSelected] = useState<PenNode | null>(null);
   // Несколько выделенных (Shift+клик, рамка) — по адресам: документ пересобирается после правок, узлы новые.

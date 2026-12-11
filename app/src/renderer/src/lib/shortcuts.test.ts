@@ -32,6 +32,8 @@ test('matchShortcut: по физической клавише — работае
   assert.equal(matchShortcut(key('KeyN', { mod: true, key: 'т' })), 'newChat');
   assert.equal(matchShortcut(key('KeyN', { mod: true, shift: true })), 'newTask');
   assert.equal(matchShortcut(key('KeyD', { mod: true, shift: true })), 'newDesign');
+  assert.equal(matchShortcut(key('KeyB', { mod: true, shift: true })), 'newCanvas');
+  assert.equal(matchShortcut(key('KeyB', { mod: true })), 'toggleSidebar');
   assert.equal(matchShortcut(key('KeyF', { mod: true, shift: true })), 'search');
   assert.equal(matchShortcut(key('KeyB', { ctrl: true, key: 'и' })), 'toggleSidebar');
   assert.equal(matchShortcut(key('Comma', { mod: true })), 'settings');
