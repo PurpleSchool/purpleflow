@@ -1,8 +1,9 @@
 // Вкладка «Обзор»: ветка, origin, готовность к PR, скиллы и MCP; вкладка «Статистика» — цифры, прогоны и чаты.
 import type { ProjectKnowledge, ProjectOverview, ProjectStats, ChatSkill } from '@purpleflow/core';
-import { GitBranch, GitPullRequest, MessageSquare, Plus, TriangleAlert } from 'lucide-react';
+import { GitBranch, GitPullRequest, Plus, TriangleAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Button } from '../../components/ui';
+import { ChatKindIcon, chatKindName, chatRoute } from '../../lib/chatKind';
 import { shortPath, tokens, when } from '../../lib/format';
 import { MODES, stageTitle } from '../../lib/stages';
 import { useStore, type ProjectTab } from '../../lib/store';
@@ -297,16 +298,16 @@ export function ProjectStats({ repo, multiRoot }: { repo: string; multiRoot?: st
       {chats.length > 0 && (
         <section className="panel overview-runs overview-chats">
           <header className="overview-runs-head">
-            <h3>Чаты</h3>
+            <h3>Сессии</h3>
             <span className="muted">{chats.length}</span>
           </header>
           <ul className="run-list">
             {chats.slice(0, 8).map((c) => (
               <li key={c.id}>
-                <button className="side-run" onClick={() => go({ name: 'chat', chatId: c.id })}>
-                  <MessageSquare size={14} className="muted" />
+                <button className="side-run" onClick={() => go(chatRoute(c))}>
+                  <ChatKindIcon c={c} className="muted" />
                   <span className="side-run-title">{c.title}</span>
-                  <span className="run-list-mode">Чат</span>
+                  <span className="run-list-mode">{chatKindName(c)}</span>
                   <time className="muted">{when(c.updatedAt)}</time>
                 </button>
               </li>

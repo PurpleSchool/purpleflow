@@ -2,6 +2,7 @@
 // С проектом (клик по проекту в истории) — то же, но всё создаётся в нём, а «Продолжить» — только его записи.
 import { ArrowRight, ChevronRight, FolderGit2, FolderPlus, MessageSquare, PenTool, Workflow, X } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { ChatKindIcon, chatKindName, chatRoute } from '../lib/chatKind';
 import { when } from '../lib/format';
 import { MODES } from '../lib/stages';
 import { useStore } from '../lib/store';
@@ -58,6 +59,7 @@ export function HomeScreen() {
       project: r.projectPath,
       mode: r.mode,
       titling: false,
+      chat: undefined,
     })),
     ...state.chats.map((c) => ({
       kind: 'chat' as const,
@@ -67,6 +69,7 @@ export function HomeScreen() {
       project: c.projectPath,
       mode: undefined,
       titling: c.titling,
+      chat: c,
     })),
   ]
     .filter((it) => inScope(it.project))
@@ -158,17 +161,15 @@ export function HomeScreen() {
             <ul>
               {recent.map((it) => (
                 <li key={`${it.kind}:${it.id}`}>
-                  <button
-                    type="button"
-                    onClick={() => go(it.kind === 'run' ? { name: 'run', runId: it.id } : { name: 'chat', chatId: it.id })}
-                  >
+                  <button type="button" onClick={() => go(it.chat ? chatRoute(it.chat) : { name: 'run', runId: it.id })}>
                     <span className={`home-recent-kind is-${it.kind}`}>
-                      {it.kind === 'run' ? <Workflow size={14} /> : <MessageSquare size={14} />}
+                      {it.chat ? <ChatKindIcon c={it.chat} /> : <Workflow size={14} />}
                     </span>
                     <ChatTitleText className="home-recent-title" title={it.title} titling={it.titling} />
                     <span className="home-recent-sub">
                       {it.project ? projectName(it.project) : 'без проекта'} ·{' '}
-                      {it.kind === 'run' ? (MODES.find((m) => m.id === (it.mode ?? 'task'))?.title ?? 'Задача') : 'Чат'} · {when(it.at)}
+                      {it.chat ? chatKindName(it.chat) : (MODES.find((m) => m.id === (it.mode ?? 'task'))?.title ?? 'Задача')} ·{' '}
+                      {when(it.at)}
                     </span>
                     <ChevronRight size={14} className="home-recent-go" />
                   </button>

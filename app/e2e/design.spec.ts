@@ -203,6 +203,13 @@ test('дизайн: «Создать → Дизайн», макет из про�
     await designs.getByRole('button', { name: 'Продолжить' }).click();
     await expect(page.getByLabel('Название сессии')).toHaveValue('landing');
 
+    // «Продолжить» на главной: сессия дизайна открывается дизайном, а не чатом.
+    await page.getByRole('button', { name: 'Главная' }).click();
+    const recent = page.getByRole('region', { name: 'Продолжить' });
+    await expect(recent.getByRole('button', { name: /landing/ })).toContainText('Дизайн');
+    await recent.getByRole('button', { name: /landing/ }).click();
+    await expect(page.getByLabel('Название сессии')).toHaveValue('landing');
+
     // Файл пропал — сессия честно говорит об этом.
     fs.rmSync(file);
     await page.getByRole('button', { name: 'Перечитать файл' }).click();
