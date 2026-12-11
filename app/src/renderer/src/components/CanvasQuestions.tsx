@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, CircleHelp, Loader2, Plus, RotateCcw, Sparkles, X } from 'lucide-react';
 import { qaNewId, qaPending, type QaItem } from '../../../shared/canvas';
 import { Markdown } from './Markdown';
+import { useFresh } from '../lib/useFresh';
 
 const stop = {
   onPointerDown: (e: React.PointerEvent) => e.stopPropagation(),
@@ -29,6 +30,9 @@ export function QuestionsBody({
 }) {
   // Что правится: текст вопроса или ответ. Пустой вопрос (только что добавленный) правится сразу.
   const [edit, setEdit] = useState<{ id: string; field: 'q' | 'a' } | null>(null);
+  // Новые вопросы и только что появившиеся ответы (свой или предложение агента) — мягко, а не скачком.
+  const freshQ = useFresh(items.map((x) => x.id));
+  const freshA = useFresh(items.filter((x) => x.state !== 'open' && x.a).map((x) => `${x.id}:${x.state}`));
   const [naming, setNaming] = useState(false);
   const pending = qaPending(items);
   const set = (id: string, patch: Partial<QaItem>) => onItems(items.map((x) => (x.id === id ? { ...x, ...patch } : x)));
@@ -91,7 +95,7 @@ export function QuestionsBody({
             const editA = edit?.id === x.id && edit.field === 'a';
             const busy = running.includes(x.id);
             return (
-              <li key={x.id} className={`canvas-qa-item is-${x.state}`} data-qa={x.id}>
+              <li key={x.id} className={`canvas-qa-item is-${x.state} ${freshQ.has(x.id) ? 'is-new' : ''}`} data-qa={x.id}>
                 <div className="canvas-qa-q">
                   <span className="canvas-qa-n">{i + 1}</span>
                   {editQ ? (
@@ -151,7 +155,7 @@ export function QuestionsBody({
                     />
                   </div>
                 ) : x.state !== 'open' && x.a ? (
-                  <div className="canvas-qa-a">
+                  <div className={`canvas-qa-a ${freshA.has(`${x.id}:${x.state}`) ? 'is-new' : ''}`}>
                     {x.state === 'answered' ? <Check size={13} /> : <Sparkles size={13} />}
                     <div
                       className="canvas-qa-text"

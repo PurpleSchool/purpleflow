@@ -59,6 +59,7 @@ import { Markdown } from './Markdown';
 import { ChatUiCard } from './ChatUiCard';
 import { QuestionsBody } from './CanvasQuestions';
 import { MindmapBody } from './CanvasMindmap';
+import { useFresh } from '../lib/useFresh';
 import type { ChatUiSurface } from '@purpleflow/core';
 
 export interface BoardCamera {
@@ -150,11 +151,48 @@ export function CanvasBoard(p: CanvasBoardProps) {
   const camRef = useRef(cam);
   camRef.current = cam;
   const fitted = useRef(Boolean(p.camera));
-  const setCam = (c: BoardCamera) => {
+  /** Идёт перелёт камеры (rAF); любое прямое движение — колесо, перетаскивание — его отменяет. */
+  const flight = useRef(0);
+  const applyCam = (c: BoardCamera, persist = true) => {
     camRef.current = c;
     setCamState(c);
-    p.onCamera(c);
+    if (persist) p.onCamera(c);
   };
+  const setCam = (c: BoardCamera) => {
+    cancelAnimationFrame(flight.current);
+    flight.current = 0;
+    applyCam(c);
+  };
+  /** Плавный перелёт: точка в центре экрана едет по прямой, масштаб — по логарифму (без «нырка» при сильном зуме). */
+  const flyTo = (to: BoardCamera) => {
+    const el = view.current;
+    const from = camRef.current;
+    if (!el || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return setCam(to);
+    cancelAnimationFrame(flight.current);
+    const sx = el.clientWidth / 2;
+    const sy = el.clientHeight / 2;
+    const w0 = { x: (sx - from.x) / from.zoom, y: (sy - from.y) / from.zoom };
+    const w1 = { x: (sx - to.x) / to.zoom, y: (sy - to.y) / to.zoom };
+    const z0 = Math.log(from.zoom);
+    const z1 = Math.log(to.zoom);
+    const start = performance.now();
+    const ms = 320;
+    const step = (now: number) => {
+      const t = Math.min(1, (now - start) / ms);
+      const k = 1 - Math.pow(1 - t, 3);
+      if (t >= 1) {
+        flight.current = 0;
+        return applyCam(to);
+      }
+      const zoom = Math.exp(z0 + (z1 - z0) * k);
+      const wx = w0.x + (w1.x - w0.x) * k;
+      const wy = w0.y + (w1.y - w0.y) * k;
+      applyCam({ x: sx - wx * zoom, y: sy - wy * zoom, zoom }, false);
+      flight.current = requestAnimationFrame(step);
+    };
+    flight.current = requestAnimationFrame(step);
+  };
+  useEffect(() => () => cancelAnimationFrame(flight.current), []);
   /** Пока тянут: временные прямоугольники нод (до отпускания в доске их нет). */
   const [live, setLive] = useState<Map<string, Rect> | null>(null);
   const [marquee, setMarquee] = useState<Rect | null>(null);
@@ -176,6 +214,8 @@ export function CanvasBoard(p: CanvasBoardProps) {
   }, []);
 
   const byId = useMemo(() => new Map(doc.nodes.map((n) => [n.id, n])), [doc]);
+  /** Ноды, добавленные только что (рукой или агентом), — появляются мягко. */
+  const fresh = useFresh(doc.nodes.map((n) => n.id));
   const rect = (n: CanvasNode): Rect => live?.get(n.id) ?? rectOf(n);
   const toWorld = (cx: number, cy: number) => {
     const b = view.current!.getBoundingClientRect();
@@ -183,7 +223,8 @@ export function CanvasBoard(p: CanvasBoardProps) {
     return { x: (cx - b.left - c.x) / c.zoom, y: (cy - b.top - c.y) / c.zoom };
   };
 
-  const fit = (ids?: string[]) => {
+  const fit = (ids?: string[], instant = false) => {
+    const go = instant ? setCam : flyTo;
     const list = ids?.length ? doc.nodes.filter((n) => ids.includes(n.id)) : doc.nodes;
     const b = boundsOf(list.map(rectOf));
     const el = view.current;
@@ -191,25 +232,26 @@ export function CanvasBoard(p: CanvasBoardProps) {
     const left = p.insetLeft ?? 0;
     const w = el.clientWidth - left;
     const h = el.clientHeight;
-    if (!b || w <= 0 || !h) return setCam({ x: left + w / 2, y: h / 2, zoom: 1 });
+    if (!b || w <= 0 || !h) return go({ x: left + w / 2, y: h / 2, zoom: 1 });
     // Сверху шапка, снизу поле чата: вписываем в то, что между ними.
     const pad = 60;
     const top = 70;
     const bottom = 90;
     const zoom = clampZoom(Math.min(1, (w - pad * 2) / Math.max(b.w, 1), (h - top - bottom - pad) / Math.max(b.h, 1)));
-    setCam({ x: left + w / 2 - (b.x + b.w / 2) * zoom, y: top + (h - top - bottom) / 2 - (b.y + b.h / 2) * zoom, zoom });
+    go({ x: left + w / 2 - (b.x + b.w / 2) * zoom, y: top + (h - top - bottom) / 2 - (b.y + b.h / 2) * zoom, zoom });
   };
-  const zoomAround = (z: number, sx: number, sy: number) => {
+  const zoomAround = (z: number, sx: number, sy: number, smooth = false) => {
     const c = camRef.current;
     const zoom = clampZoom(z);
     const wx = (sx - c.x) / c.zoom;
     const wy = (sy - c.y) / c.zoom;
-    setCam({ x: sx - wx * zoom, y: sy - wy * zoom, zoom });
+    (smooth ? flyTo : setCam)({ x: sx - wx * zoom, y: sy - wy * zoom, zoom });
   };
   useImperativeHandle(p.apiRef, () => ({
     fit,
-    zoomBy: (f) => zoomAround(camRef.current.zoom * f, size.w / 2, size.h / 2),
-    zoomTo: (z) => zoomAround(z, size.w / 2, size.h / 2),
+    // Кнопки и клавиши зума — плавно; колесо и щипок — сразу (они и так непрерывные).
+    zoomBy: (f) => zoomAround(camRef.current.zoom * f, size.w / 2, size.h / 2, true),
+    zoomTo: (z) => zoomAround(z, size.w / 2, size.h / 2, true),
     center: () => {
       const c = camRef.current;
       const left = p.insetLeft ?? 0;
@@ -221,7 +263,7 @@ export function CanvasBoard(p: CanvasBoardProps) {
   useEffect(() => {
     if (fitted.current || !size.w) return;
     fitted.current = true;
-    fit();
+    fit(undefined, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [size.w]);
 
@@ -651,6 +693,7 @@ export function CanvasBoard(p: CanvasBoardProps) {
             selected={sel.has(n.id)}
             single={selected.length === 1 && sel.has(n.id)}
             flash={p.flash.has(n.id)}
+            fresh={fresh.has(n.id)}
             editing={editing === n.id}
             linkTarget={linking?.target === n.id}
             zoom={cam.zoom}
@@ -824,6 +867,7 @@ const CanvasNodeView = memo(function CanvasNodeView({
   selected,
   single,
   flash,
+  fresh,
   editing,
   linkTarget,
   zoom,
@@ -850,6 +894,7 @@ const CanvasNodeView = memo(function CanvasNodeView({
   selected: boolean;
   single: boolean;
   flash: boolean;
+  fresh: boolean;
   editing: boolean;
   linkTarget: boolean;
   zoom: number;
@@ -877,7 +922,7 @@ const CanvasNodeView = memo(function CanvasNodeView({
   const far = zoom < 0.35;
   return (
     <div
-      className={`canvas-node is-${kind} ${editing ? 'is-editing' : ''} ${selected ? 'is-on' : ''} ${flash ? 'is-flash' : ''} ${linkTarget ? 'is-target' : ''} ${color ? 'has-color' : ''}`}
+      className={`canvas-node is-${kind} ${editing ? 'is-editing' : ''} ${selected ? 'is-on' : ''} ${flash ? 'is-flash' : ''} ${fresh ? 'is-new' : ''} ${linkTarget ? 'is-target' : ''} ${color ? 'has-color' : ''}`}
       data-id={node.id}
       style={{
         left: rect.x,

@@ -4,6 +4,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Network, Plus, StickyNote } from 'lucide-react';
 import { mapEdit, mapFind, mapNewId, mapWalk, type MapItem } from '../../../shared/canvas';
+import { useFresh } from '../lib/useFresh';
 
 const ROW = 30;
 const GAP_Y = 22; // зазор вмещает «+» соседней ветки, не наезжая на следующую
@@ -90,6 +91,8 @@ export function MindmapBody({
   const box = useRef<HTMLDivElement>(null);
   const { placed, w, h } = useMemo(() => layout(root), [root]);
   const count = mapWalk(root).length - 1;
+  /** Только что добавленные ветки — появляются мягко; остальные переезжают на новые места (transition в CSS). */
+  const born = useFresh(placed.map((p) => p.item.id));
 
   // Выбранный пункт — в видимой части (карта больше ноды — прокручивается).
   useLayoutEffect(() => {
@@ -289,7 +292,15 @@ export function MindmapBody({
                   const x2 = p.x;
                   const y2 = p.y + p.h / 2;
                   const mx = (x1 + x2) / 2;
-                  return <path key={p.item.id} d={`M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`} />;
+                  // Путь — CSS-свойством d: при перестройке карты линия плавно едет за ветками, а не перескакивает.
+                  const d = `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`;
+                  return (
+                    <path
+                      key={p.item.id}
+                      className={born.has(p.item.id) ? 'is-new' : undefined}
+                      style={{ d: `path("${d}")` } as React.CSSProperties}
+                    />
+                  );
                 })}
             </svg>
             {placed.map((p) => {
@@ -302,7 +313,7 @@ export function MindmapBody({
                   aria-selected={on}
                   aria-expanded={kids ? !p.item.fold : undefined}
                   data-map={p.item.id}
-                  className={`canvas-map-item ${p.depth === 0 ? 'is-root' : `is-d${Math.min(p.depth, 3)}`} ${on ? 'is-on' : ''}`}
+                  className={`canvas-map-item ${p.depth === 0 ? 'is-root' : `is-d${Math.min(p.depth, 3)}`} ${on ? 'is-on' : ''} ${born.has(p.item.id) ? 'is-new' : ''}`}
                   style={{ left: p.x, top: p.y, width: p.w, height: p.h }}
                   title={edit === p.item.id ? undefined : p.item.t}
                   {...stop}

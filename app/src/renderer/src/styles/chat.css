@@ -222,6 +222,36 @@ input.chat-title:focus {
   min-height: 0;
   overflow-y: auto;
 }
+/* «К последнему сообщению»: по центру внизу ленты, над полем ввода; видна, только когда лента прокручена вверх. */
+.chat-down {
+  position: absolute;
+  z-index: 3;
+  bottom: calc(var(--compose-h, 0px) + var(--s-3));
+  left: 50%;
+  display: grid;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  place-items: center;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-pill);
+  background: var(--bg-3);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  color: var(--text-2);
+  cursor: pointer;
+  translate: -50% 0;
+  animation: chat-down-in 0.15s ease-out;
+}
+.chat-down:hover {
+  border-color: var(--text-4);
+  color: var(--text-1);
+}
+@keyframes chat-down-in {
+  from {
+    opacity: 0;
+    translate: -50% 6px;
+  }
+}
 .chat-feed {
   max-width: 860px;
   margin: 0 auto;

@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import {
+  ArrowDown,
   ArrowUp,
   CornerDownLeft,
   PenTool,
@@ -172,8 +173,11 @@ export function ChatScreen({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const list = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  // Вставка, что была до появления этого поля (поле переехало в панель и обратно), уже в черновике — не повторяем.
+  const insertSeen = useRef(insert?.n);
   useEffect(() => {
-    if (!insert?.refs.length) return;
+    if (!insert?.refs.length || insertSeen.current === insert.n) return;
+    insertSeen.current = insert.n;
     setText((t) => insert.refs.reduce((acc, r) => insertPick(acc, refToken(r.label, r.full)), t));
     requestAnimationFrame(() => {
       const box = input.current;
@@ -278,14 +282,41 @@ export function ChatScreen({
     };
   }, [chatId]);
 
-  // Лента держится у низа, пока человек сам не прокрутил вверх.
+  // Лента держится у низа, пока человек сам не прокрутил вверх. Чат открывается с последнего сообщения.
+  /** Прокручено вверх от последнего сообщения — внизу кнопка «к последнему». */
+  const [away, setAway] = useState(false);
+  useLayoutEffect(() => {
+    stick.current = true;
+    setAway(false);
+  }, [chatId]);
   useLayoutEffect(() => {
     const el = list.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   }, [chat?.messages, busy]);
+  // Лента была скрыта (панель чата в «Дизайне» или на доске) или выросла позже (картинки, код, разметка) —
+  // при появлении и росте снова к низу, если человек не уходил наверх.
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => {
+      if (stick.current && el.clientHeight) el.scrollTop = el.scrollHeight;
+    });
+    ro.observe(el);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
+    return () => ro.disconnect();
+  }, []);
   const onScroll = () => {
     const el = list.current;
-    if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    if (!el || !el.clientHeight) return;
+    stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    setAway(!stick.current);
+  };
+  const toBottom = () => {
+    const el = list.current;
+    if (!el) return;
+    stick.current = true;
+    setAway(false);
+    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
   };
   // Поле ввода висит поверх ленты: лента прокручивается под ним, а снизу у неё отступ ровно на высоту поля —
   // последнее сообщение всегда можно докрутить выше поля. Поле растёт — лента у низа остаётся у низа.
@@ -854,6 +885,17 @@ export function ChatScreen({
               {layout === 'feed' && queueBar}
             </div>
           </div>
+          {away && layout !== 'pill' && (
+            <button
+              type="button"
+              className="chat-down"
+              title="К последнему сообщению"
+              aria-label="К последнему сообщению"
+              onClick={toBottom}
+            >
+              <ArrowDown size={16} />
+            </button>
+          )}
 
           <div className="chat-compose-wrap" ref={composeWrap} hidden={layout === 'feed'}>
             {error && <p className="chat-error">{error}</p>}

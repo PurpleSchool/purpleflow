@@ -84,6 +84,7 @@ import { BillingCard } from '../components/BillingCta';
 import { DocView } from '../components/CanvasDoc';
 import type { DocComment } from '../../../shared/ipc';
 import { ChatScreen } from './Chat';
+import { moveCompose } from '../lib/composeMove';
 import { ChatFiles } from './ChatFiles';
 import { ChatWebPane, useChatBrowserAvailable } from '../components/ChatWebPane';
 import { useChatWeb } from '../lib/chatWeb';
@@ -342,7 +343,8 @@ function CanvasEditor({ chatId }: { chatId: string }) {
     }
   });
   const setSide = (v: Side | null) => {
-    setSideState(v);
+    // Чат открылся или закрылся — поле ввода переезжает между холстом и панелью плавно.
+    moveCompose(() => setSideState(v), (side === 'chat') !== (v === 'chat'));
     try {
       localStorage.setItem(SIDE_KEY, v ?? 'none');
     } catch {
@@ -879,7 +881,17 @@ function CanvasEditor({ chatId }: { chatId: string }) {
           </button>
         </div>
         <div className="canvas-side-pane design-side-chat" hidden={side !== 'chat'}>
-          <ChatScreen chatId={chatId} embedded layout="feed" onMessages={setMessages} purpose="chat" onPinCard={(s) => void pinCard(s)} />
+          {/* Чат открыт — поле ввода в панели, под лентой (новый экземпляр подхватывает черновик). */}
+          <ChatScreen
+            key={side === 'chat' ? 'full' : 'feed'}
+            chatId={chatId}
+            embedded
+            layout={side === 'chat' ? 'full' : 'feed'}
+            insert={side === 'chat' ? insert : undefined}
+            onMessages={setMessages}
+            purpose="chat"
+            onPinCard={(s) => void pinCard(s)}
+          />
         </div>
         <div className="canvas-side-pane" hidden={side !== 'files'}>
           {treeRoot && (
@@ -1238,9 +1250,12 @@ function CanvasEditor({ chatId }: { chatId: string }) {
           </span>
         )}
 
-        <div className={`design-compose ${working ? 'is-working' : ''}`}>
-          <ChatScreen chatId={chatId} embedded layout="pill" insert={insert} purpose="chat" />
-        </div>
+        {/* Поле ввода — внизу доски, пока панель «Чат» закрыта; открыта — поле в ней. */}
+        {side !== 'chat' && (
+          <div className={`design-compose ${working ? 'is-working' : ''}`}>
+            <ChatScreen chatId={chatId} embedded layout="pill" insert={insert} purpose="chat" />
+          </div>
+        )}
         {bubble && (
           <div className="design-chat-bar">
             <div

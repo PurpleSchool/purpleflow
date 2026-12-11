@@ -58,6 +58,7 @@ import { Button } from '../components/ui';
 import { Select, useOutside } from '../components/Dropdown';
 import { DesignCanvas, exportPng, isFree, rootOf, type AgentMark, type DesignCanvasApi } from '../components/DesignCanvas';
 import { ChatScreen } from './Chat';
+import { moveCompose } from '../lib/composeMove';
 import { Inspector, LayerIcon, type ComponentApi } from './DesignInspector';
 import { DesignSystem, type ComponentItem } from './DesignSystem';
 import { blockRef } from '../lib/designRef';
@@ -498,7 +499,8 @@ function DesignEditor({ chatId }: { chatId: string }) {
     }
   });
   const setSide = (v: SidePanel | null) => {
-    setSideState(v);
+    // Чат открылся или закрылся — поле ввода переезжает между холстом и панелью плавно.
+    moveCompose(() => setSideState(v), (side === 'chat') !== (v === 'chat'));
     try {
       localStorage.setItem(SIDE_KEY, v ?? 'none');
     } catch {
@@ -1260,10 +1262,12 @@ function DesignEditor({ chatId }: { chatId: string }) {
               </ul>
             </div>
             <div className="design-side-pane design-side-chat" hidden={side !== 'chat'}>
+              {/* Чат открыт — поле ввода переезжает в панель, под ленту (новый экземпляр подхватывает черновик). */}
               <ChatScreen
+                key={chatShown ? 'full' : 'feed'}
                 chatId={chatId}
                 embedded
-                layout="feed"
+                layout={chatShown ? 'full' : 'feed'}
                 onMessages={setMessages}
                 messageExtra={(m) =>
                   file && turns.includes(m.id) && !m.pending ? (
@@ -1544,10 +1548,12 @@ function DesignEditor({ chatId }: { chatId: string }) {
             </span>
           )}
 
-          {/* Поле ввода — одной строкой внизу холста; лента — в панели «Чат» слева. */}
-          <div className={`design-compose ${working ? 'is-working' : ''}`}>
-            <ChatScreen chatId={chatId} embedded layout="pill" />
-          </div>
+          {/* Поле ввода — одной строкой внизу холста, пока панель «Чат» закрыта; открыта — поле в ней, под лентой. */}
+          {!chatShown && (
+            <div className={`design-compose ${working ? 'is-working' : ''}`}>
+              <ChatScreen chatId={chatId} embedded layout="pill" />
+            </div>
+          )}
           {/* Чат не на виду — ответ агента всплывает над полем и сам прячется. */}
           {bubble && (
             <div className="design-chat-bar">

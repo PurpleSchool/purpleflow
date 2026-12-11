@@ -2925,3 +2925,47 @@ html[data-material] .app.is-design.is-collapsed {
   background: #9683f3;
   color: #fff;
 }
+
+/* Поле ввода в панели «Чат» (в «Дизайне» и на доске): панель того же тона, что и обычное поле, — поэтому здесь поле
+   темнее панели, с обводкой, а под ним — подложка панели, чтобы лента не просвечивала. Узко — только главное:
+   скрепка, доступ, модель, «Улучшить», голос и отправка (как в поле на холсте). */
+.design-side-chat .chat-main > .chat-compose-wrap:not([hidden]) {
+  padding: var(--s-4) 8px 8px;
+  background: linear-gradient(to bottom, transparent, var(--pop-bg) var(--s-4));
+}
+.design-side-chat .chat-compose-wrap .chat-compose {
+  gap: 4px;
+  padding: 8px 6px 6px 10px;
+  border-radius: 14px;
+  background: var(--bg-1);
+  box-shadow: 0 0 0 1px var(--line-2);
+}
+.design-side-chat .chat-compose-wrap .chat-compose:focus-within {
+  box-shadow: 0 0 0 1px var(--text-4);
+}
+.design-side-chat .chat-compose-bar .chat-attach[aria-label='Добавить папку в контекст'],
+.design-side-chat .chat-compose-bar .chat-compose-sep,
+.design-side-chat .chat-compose-bar .chat-gen-menu {
+  display: none;
+}
+
+/* Переезд поля ввода между холстом и панелью «Чат» (lib/composeMove.ts): одно имя на оба места — в каждый момент
+   на экране только одно из них. Страница вокруг меняется сразу, без общего затухания; панель выезжает своей анимацией. */
+.design-compose .chat-compose,
+.design-side-chat .chat-compose-wrap:not([hidden]) .chat-compose {
+  view-transition-name: chat-compose;
+}
+html.vt-compose::view-transition-old(root),
+html.vt-compose::view-transition-new(root) {
+  animation: none;
+}
+html.vt-compose::view-transition-group(chat-compose) {
+  overflow: hidden;
+  border-radius: 16px;
+  animation-duration: 0.38s;
+  animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+html.vt-compose::view-transition-old(chat-compose),
+html.vt-compose::view-transition-new(chat-compose) {
+  animation-duration: 0.38s;
+}

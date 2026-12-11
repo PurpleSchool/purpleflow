@@ -10,7 +10,9 @@ async function panel(page: Page, name: 'Слои' | 'Чат' | 'Система')
   await expect(b).toHaveAttribute('aria-selected', 'true');
 }
 /** Поле ввода чата — одной строкой внизу холста. */
-const composer = (page: Page) => page.locator('.design-compose .chat-compose textarea');
+// Поле ввода: внизу холста, а при открытой панели «Чат» — в ней, под лентой.
+const composeBox = (page: Page) => page.locator('.design-compose, .design-side-chat .chat-compose-wrap:not([hidden])');
+const composer = (page: Page) => composeBox(page).locator('.chat-compose textarea');
 /** Сохранить макет (как «Сохранить» в шапке: автосохранения нет) и прочитать файл с диска. */
 async function onDisk(page: Page, file: string): Promise<string> {
   await page.evaluate(
@@ -174,7 +176,9 @@ test('дизайн: «Создать → Дизайн», макет из про�
     await expect(page.getByRole('status', { name: 'Ответ агента' })).toBeVisible({ timeout: 30_000 });
     await page.getByRole('button', { name: 'Открыть чат' }).click();
     await expect(page.locator('.design-side-chat .chat-msg.is-assistant')).toBeVisible();
-    await expect(page.locator('.design-side-chat .chat-compose')).toBeHidden();
+    // Чат открыт — поле ввода переехало в панель, под ленту; на холсте его больше нет.
+    await expect(page.locator('.design-side-chat .chat-compose')).toBeVisible();
+    await expect(page.locator('.design-compose')).toHaveCount(0);
     await expect(page.getByRole('status', { name: 'Ответ агента' })).toBeHidden();
     // Ход чата (не генерация названия): системный промпт говорит о макете.
     await expect
@@ -1545,9 +1549,8 @@ test('дизайн: очередь сообщений — в ленте чата
       .getByRole('list', { name: 'Макеты в проекте' })
       .getByRole('button', { name: /q\.pen/ })
       .click();
-    await panel(page, 'Чат');
     const input = composer(page);
-    // Длинный текст — таблетка в два этажа: текст на всю ширину, кнопки ниже; короткий — снова в строку.
+    // Длинный текст — таблетка на холсте в два этажа: текст на всю ширину, кнопки ниже; короткий — снова в строку.
     const form = page.locator('.design-compose .chat-compose');
     await input.fill(
       'Сделай, пожалуйста, кнопку крупнее и добавь под ней подпись мелким шрифтом, чтобы было понятно, что произойдёт после нажатия, и поправь отступы',
@@ -1555,9 +1558,13 @@ test('дизайн: очередь сообщений — в ленте чата
     await expect(form).toHaveClass(/is-tall/);
     await input.fill('Коротко');
     await expect(form).not.toHaveClass(/is-tall/);
+    // Открыли чат — поле переехало в панель вместе с черновиком.
+    await panel(page, 'Чат');
+    await expect(page.locator('.design-compose')).toHaveCount(0);
+    await expect(input).toHaveValue('Коротко');
     await input.fill('Подумай ДОЛГИЙ_ОТВЕТ');
     await input.press('Enter');
-    await expect(page.locator('.design-compose').getByRole('button', { name: 'Остановить ответ' })).toBeVisible();
+    await expect(composeBox(page).getByRole('button', { name: 'Остановить ответ' })).toBeVisible();
     // Агент ещё ни за что не взялся, а курсор уже на холсте — видно, что работа пошла.
     await expect(page.locator('canvas.design-agent-layer[data-agent="Claude"][data-agent-waiting]')).toBeAttached();
     await input.fill('Поправь кнопку');
@@ -1566,8 +1573,8 @@ test('дизайн: очередь сообщений — в ленте чата
     // Та же полоска, что в обычном чате.
     const queue = page.locator('.design-side-chat').getByRole('group', { name: 'Очередь сообщений' });
     await expect(queue).toContainText('1 сообщение в очереди');
-    // Сообщение встало в очередь — агент по-прежнему работает: поле на холсте светится.
-    await expect(page.locator('.design-compose')).toHaveClass(/is-working/);
+    // Сообщение встало в очередь — агент по-прежнему работает.
+    await expect(composeBox(page).getByRole('button', { name: 'Остановить ответ' })).toBeVisible();
     await expect(queue).toContainText('Поправь кнопку');
     // Второе — полоска «2 сообщения в очереди», по нажатию — список, у каждого свои действия.
     await input.fill('И подпись');
@@ -1662,7 +1669,7 @@ test('дизайн: несколько блоков — рамкой и Shift+к
     await input.click();
     await page.keyboard.press(`${mod}+v`);
     await expect(input).toHaveValue(/^⌖Текст «Заголовок» ⌖Прямоугольник «Кнопка» $/);
-    await expect(page.locator('.design-compose .compose-chip.is-pick')).toHaveCount(2);
+    await expect(composeBox(page).locator('.compose-chip.is-pick')).toHaveCount(2);
     await input.fill('');
     // ⌘D — копия каждого.
     await page.locator('aside.design-layers').click({ position: { x: 60, y: 5 } });
@@ -2021,7 +2028,7 @@ test('дизайн: формат со страницами (2.26) — тот ж�
     await panel(page, 'Чат');
     const original = 'Посмотри ДИЗАЙН_СТРАНИЦЫ';
     await composer(page).fill(original);
-    const compose = page.locator('.design-compose');
+    const compose = composeBox(page);
     await compose.getByRole('button', { name: 'Улучшить запрос' }).click();
     await expect(composer(page)).toHaveValue(`Уточнение: ${original}`);
     expect(box.calls().find((call) => call.prompt.includes('Запрос к дизайнеру:'))?.prompt).toContain(original);

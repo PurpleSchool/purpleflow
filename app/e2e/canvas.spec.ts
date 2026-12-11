@@ -21,6 +21,10 @@ ${NOTE_LINE},
 const onDisk = (file: string) =>
   JSON.parse(fs.readFileSync(file, 'utf8')) as { nodes: { id: string; type: string; text?: string; file?: string }[] };
 
+/** Поле ввода: внизу доски, а при открытой панели «Чат» — в ней, под лентой. */
+const composer = (page: Page) =>
+  page.locator('.design-compose .chat-compose textarea, .design-side-chat .chat-compose-wrap:not([hidden]) .chat-compose textarea');
+
 /** Пункт меню «Ещё» в шапке доски: открыть, проверить, закрыть. */
 async function expectMore(page: Page, name: RegExp): Promise<void> {
   const more = page.getByRole('button', { name: 'Ещё', exact: true });
@@ -95,7 +99,7 @@ test('доска: «Создать → Доска», ноды и связи, з�
     // Выбрали документ — «В чат»: в поле чипом ссылка на ноду, агенту — id, путь и связи.
     await board.locator('.canvas-node.is-document').click();
     await page.getByRole('toolbar', { name: 'Выбранные ноды' }).getByRole('button', { name: /В чат/ }).click();
-    const input = page.locator('.design-compose .chat-compose textarea');
+    const input = composer(page);
     await expect(input).toHaveValue('⌖Документ «lesson.md» ');
     await input.pressSequentially('Допиши введение');
     await input.press('Enter');
@@ -117,7 +121,9 @@ test('доска: «Создать → Доска», ноды и связи, з�
     await expect(page.getByRole('status', { name: 'Ответ агента' })).toBeVisible({ timeout: 30_000 });
     await page.getByRole('button', { name: 'Открыть чат' }).click();
     await expect(page.locator('.canvas-side .chat-msg.is-assistant')).toBeVisible();
-    await expect(page.locator('.canvas-side .chat-compose')).toBeHidden();
+    // Чат открыт — поле ввода переехало в панель, под ленту; на доске его больше нет.
+    await expect(page.locator('.canvas-side .chat-compose')).toBeVisible();
+    await expect(page.locator('.design-compose')).toHaveCount(0);
 
     // История: строка «Доска», фильтр «Доски» — только сессии досок.
     const history = page.getByRole('navigation', { name: 'История' });
@@ -183,6 +189,8 @@ test('документ на доске: одинарный клик — прев
     await expect(view).toBeVisible();
     const bodyEl = view.locator('.canvas-doc-body');
     await expect(bodyEl).toContainText('Абзац номер 60');
+    // Окно ещё проявляется (анимация) — дождаться: иначе наведение докручивает его в кадр и сдвигает всё на пиксель.
+    await page.locator('.canvas-doc-overlay').evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
     const before = await board.locator('.canvas-node.is-note').boundingBox();
     await bodyEl.hover();
     await page.mouse.wheel(0, 600);
@@ -286,7 +294,7 @@ test('агент правит доску через MCP: сводка в ход�
     const board = page.getByRole('application', { name: 'Доска' });
     await expect(board.locator('.canvas-node.is-document')).toBeVisible();
 
-    const input = page.locator('.design-compose .chat-compose textarea');
+    const input = composer(page);
     await input.fill('Подведи итог по доске');
     await input.press('Enter');
     // В ходе — сводка доски вместо сырого JSON; у агента — MCP доски.
@@ -693,7 +701,7 @@ test('набор для прототипов: canvas_proto_kit кладёт _kit
       .click();
     const board = page.getByRole('application', { name: 'Доска' });
     await expect(board.locator('.canvas-node.is-document')).toBeVisible();
-    const input = page.locator('.design-compose .chat-compose textarea');
+    const input = composer(page);
     await input.fill('Сделай прототип оплаты');
     await input.press('Enter');
     await expect.poll(() => box.calls().some((c) => c.args.includes('--mcp-config'))).toBe(true);
@@ -805,7 +813,7 @@ test('карточки на доске: «На доску» из чата, canva
     await expect(board.locator('.canvas-node.is-document')).toBeVisible();
 
     // Карточка агента в чате доски → «На доску»: та же карточка нодой, markdown-копия — в файле.
-    const input = page.locator('.design-compose .chat-compose textarea');
+    const input = composer(page);
     await input.fill('КАРТОЧКА_ГРАФИКИ');
     await input.press('Enter');
     const card = page.locator('.canvas-side-pane .chat-ui', { hasText: 'Расходы' });
@@ -957,7 +965,7 @@ test('вопросы: списки «вопрос — ответ» (по одн�
     expect(qaNode()!.text).toContain('1. Кто выставляет счёт?\n   — ответ: Бухгалтер, вручную');
 
     // Агент: сводка, «Предложить» уходит ему, ответ ложится предложенным.
-    const input = page.locator('.design-compose .chat-compose textarea');
+    const input = composer(page);
     await input.fill('Что осталось решить?');
     await input.press('Enter');
     await expect.poll(() => box.calls().some((c) => c.args.includes('--mcp-config'))).toBe(true);
@@ -1193,7 +1201,7 @@ test('карта: «Карта» в инструментах, ветки с кл
     await item('счёт').click();
     if (process.env.PURPLEFLOW_SHOTS) await page.screenshot({ path: path.join(process.env.PURPLEFLOW_SHOTS, 'pf-canvas-map.png') });
     // Агент: карта из outline, правка целиком, ветки в сводке; text у карты не правится.
-    const input = page.locator('.design-compose .chat-compose textarea');
+    const input = composer(page);
     await input.fill('Разложи тему');
     await input.press('Enter');
     await expect.poll(() => box.calls().some((c) => c.args.includes('--mcp-config'))).toBe(true);

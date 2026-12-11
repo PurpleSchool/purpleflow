@@ -1898,3 +1898,90 @@ button.canvas-doc-name:hover:not(:disabled) {
 .canvas-map-fold:hover {
   color: var(--text-1);
 }
+
+/* ——— Движение на доске: всё появляется и переезжает плавно, как в остальном приложении ———
+   Анимации — отдельными свойствами scale/translate, а не transform: у нод и меток свой transform, его не трогаем. */
+@keyframes canvasIn {
+  from {
+    opacity: 0;
+    scale: 0.94;
+  }
+}
+@keyframes canvasFade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes canvasDrop {
+  from {
+    opacity: 0;
+    translate: 0 -4px;
+  }
+}
+/* Без сдвига: окно не должно выходить за край, иначе фокус внутри него прокручивает контейнер доски. */
+@keyframes canvasOverlayIn {
+  from {
+    opacity: 0;
+    scale: 0.985;
+  }
+}
+/* Новая нода (рукой или агентом). */
+.canvas-node.is-new {
+  animation: canvasIn 0.28s var(--ease-soft) both;
+}
+/* Документ и прототип поверх доски; левый край едет вместе с боковой панелью. */
+.canvas-doc-overlay {
+  transform-origin: 50% 40%;
+  animation: canvasOverlayIn 0.24s var(--ease-soft) both;
+  transition: left 0.25s var(--ease-soft);
+}
+/* Комментарий к выделенному в документе. */
+.canvas-doc-pop {
+  transform-origin: top left;
+  animation: canvasIn 0.18s var(--ease-soft) both;
+}
+/* Вкладки боковой панели: «Файлы», «Чат», «Браузер». */
+.canvas-side-pane:not([hidden]) {
+  animation: paneIn 0.25s var(--ease-soft);
+}
+/* «Устарел · Обновить». */
+.canvas-stale {
+  animation: canvasFade 0.2s var(--ease-soft) both;
+}
+/* Вопросы: новый пункт, ответ или предложение агента, поле правки и действия. */
+.canvas-qa-item.is-new {
+  animation: canvasDrop 0.24s var(--ease-soft) both;
+}
+.canvas-qa-a.is-new,
+.canvas-qa-field {
+  animation: canvasDrop 0.2s var(--ease-soft) both;
+}
+.canvas-qa-acts {
+  animation: canvasFade 0.18s var(--ease-soft) both;
+}
+/* Карта: ветки переезжают на новые места, линии едут следом, новые ветки проявляются. */
+.canvas-map-item {
+  transition:
+    left 0.26s var(--ease-soft),
+    top 0.26s var(--ease-soft),
+    width 0.2s var(--ease-soft),
+    border-color 0.15s var(--ease),
+    box-shadow 0.15s var(--ease);
+}
+.canvas-map-links path {
+  transition: d 0.26s var(--ease-soft);
+}
+.canvas-map-item.is-new,
+.canvas-map-links path.is-new {
+  animation: canvasFade 0.22s var(--ease-soft) both;
+}
+.canvas-map-item.is-new {
+  animation-name: canvasIn;
+}
+.canvas-map-fold,
+.canvas-map-add {
+  animation: canvasIn 0.15s var(--ease-soft) both;
+}
+.canvas-map-far {
+  animation: canvasFade 0.2s var(--ease-soft) both;
+}
