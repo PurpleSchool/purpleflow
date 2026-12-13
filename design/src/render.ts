@@ -413,6 +413,8 @@ function drawBackdropBlur(rc: RenderCtx, n: PenNode, path: Path2D): void {
   const ctx = rc.ctx;
   // Нужен настоящий холст под рисунком (в SVG-экспорте его нет — там размытие фона пропускается).
   if (!r || !(ctx.canvas && 'width' in ctx.canvas)) return;
+  // Панель сжали до нуля: копировать нечего, а drawImage с пустого холста бросает исключение.
+  if (!ctx.canvas.width || !ctx.canvas.height) return;
   ctx.save();
   ctx.clip(path);
   ctx.setTransform(1, 0, 0, 1, 0, 0);

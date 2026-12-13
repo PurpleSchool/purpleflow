@@ -15,7 +15,7 @@ import { type BasePrep, type CoreOptions, type Listener, StopSignal, type Tools 
 import { STAGE_TITLES, isGate } from './stage-info.js';
 import { noteClaudeLimit } from './services/limits.js';
 import { RunStore } from './store.js';
-import { setTraceFile } from './trace.js';
+import { setTraceFile, trace } from './trace.js';
 import type {
   CoreEvent,
   FinishReason,
@@ -142,6 +142,19 @@ export class Kernel {
     this.emit({ type: 'run.updated', run: structuredClone(run) });
   }
 
+  /**
+   * Запись итога прогона. Диск мог заполниться — из-за этого прогон и остановился; исключение здесь оборвало бы остановку,
+   * и окно показывало бы прогон идущим. На диске остаётся прежнее состояние: его поправит «Продолжить» или перезапуск.
+   */
+  private saveFinal(run: RunFile) {
+    try {
+      this.save(run);
+    } catch (e) {
+      trace(`run ${run.id}: итог не записан`, e);
+      this.emit({ type: 'run.updated', run: structuredClone(run) });
+    }
+  }
+
   mustLoad(id: string): RunFile {
     const r = this.store.load(id);
     if (!r) throw new Error('Прогон не найден');
@@ -203,18 +216,19 @@ export class Kernel {
       if (a.status === 'running' && !isGate(a.stage)) Object.assign(a, { status: 'stopped', endedAt: new Date().toISOString() });
     run.status = 'stopped';
     run.message = message;
-    this.save(run);
+    this.saveFinal(run);
     this.log(run, c.amber(`■ ${message}`) + '\n');
     this.emit({ type: 'run.finished', runId: run.id, status: 'stopped', message, reason });
   }
 
-  fail(run: RunFile, error: string) {
+  fail(run: RunFile, reason: string) {
+    const error = /^ENOSPC\b/.test(reason) ? 'Закончилось место на диске. Освободите место и нажмите «Продолжить».' : reason;
     const stage = run.next;
     for (const a of run.attempts)
       if (a.status === 'running') Object.assign(a, { status: 'failed', endedAt: new Date().toISOString(), error });
     run.status = 'stopped';
     run.message = error;
-    this.save(run);
+    this.saveFinal(run);
     this.log(run, c.coral(`✗ ${error}`) + '\n');
     this.emit({ type: 'stage.failed', runId: run.id, stage, error });
     this.emit({ type: 'run.finished', runId: run.id, status: 'stopped', message: error, reason: 'stage_failed' });
