@@ -156,7 +156,6 @@ export function canvasSummary(
   lines.push(
     `Доска${o.name ? ` «${o.name}»` : ''}: ${count(nodes.length, 'нода', 'ноды', 'нод')}, ${count(edges.length, 'связь', 'связи', 'связей')}. Координаты: x — вправо, y — вниз, в пикселях; id — в квадратных скобках.`,
   );
-  const pfOf = (n: Obj) => (n.pf && typeof n.pf === 'object' ? (n.pf as Obj) : {});
   const qaRefs = (state: string) =>
     nodes.flatMap((n) => (qaOf(n) ?? []).filter((x) => str(x.state) === state).map((x) => `${str(n.id)}/${str(x.id)}`));
   const openQ = qaRefs('open');
