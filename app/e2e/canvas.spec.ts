@@ -102,6 +102,19 @@ test('доска: «Создать → Доска», ноды и связи, з�
     const input = composer(page);
     await expect(input).toHaveValue('⌖Документ «lesson.md» ');
     await input.pressSequentially('Допиши введение');
+    // Занятое окно получает быстрый ход одной порцией, уже законченным (начало и конец сливаются в одну отрисовку) —
+    // ответ всё равно должен всплыть. Повторяем это точно: промежуточные события чата в окно не доходят.
+    await l.app.evaluate(({ BrowserWindow }) => {
+      type Ev = { type?: string; chat?: { messages: { role: string; pending?: boolean }[] } };
+      const wc = BrowserWindow.getAllWindows()[0]!.webContents;
+      const send = wc.send.bind(wc);
+      wc.send = (channel: string, ...args: unknown[]) => {
+        const e = args[0] as Ev | undefined;
+        const last = e?.type === 'chat.updated' ? e.chat?.messages.at(-1) : undefined;
+        if (last && (last.role !== 'assistant' || last.pending)) return;
+        send(channel, ...args);
+      };
+    });
     await input.press('Enter');
     await expect
       .poll(() =>
@@ -176,16 +189,9 @@ test('документ на доске: одинарный клик — прев
 
     // Одинарный клик — нода выбрана, текст на месте (ничего не вставилось сверху); колесо крутит превью.
     const top = async () => (await node.locator('.canvas-doc-preview h1').boundingBox())!.y;
-    // Экран въезжает анимацией — меряем, когда встал. Не «y = 0»: на Linux и Windows над ним полоса заголовка окна.
-    await expect
-      .poll(() =>
-        board.evaluate(async (el) => {
-          const y0 = el.getBoundingClientRect().y;
-          await new Promise((r) => setTimeout(r, 150));
-          return el.getBoundingClientRect().y === y0;
-        }),
-      )
-      .toBe(true);
+    // Экран въезжает анимацией — меряем, когда она кончилась. Не «сдвинулся ли за 150 мс»: скрытое окно в CI рисует
+    // около кадра в секунду, и между кадрами всё стоит.
+    await page.locator('.screen-enter').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
     const was = await top();
     await node.click();
     expect(await top()).toBe(was);

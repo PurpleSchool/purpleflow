@@ -477,8 +477,9 @@ function CanvasEditor({ chatId }: { chatId: string }) {
   }, [file, root]);
 
   // Сообщения чата: ход агента закончился — превью документов перечитываются; ответ — всплывашкой, пока чат скрыт.
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const last = [...messages].reverse().find((m) => !m.queued);
+  /** null — чат ещё не загружен. */
+  const [messages, setMessages] = useState<ChatMessage[] | null>(null);
+  const last = [...(messages ?? [])].reverse().find((m) => !m.queued);
   const reply = last?.role === 'assistant' ? last : null;
   const working = Boolean(reply?.pending);
   // Браузер агента — вкладкой панели (как в чате); открыл агент новую вкладку — показываем её.
@@ -518,12 +519,14 @@ function CanvasEditor({ chatId }: { chatId: string }) {
   }, [working]);
   const [hiddenFor, setHiddenFor] = useState<string | null>(null);
   const [hover, setHover] = useState(false);
+  // Решает первая загрузка чата, пусть и пустая: быстрый ответ приходит сразу законченным, и по первым сообщениям его
+  // не отличить от старого.
   const seeded = useRef(false);
   useEffect(() => {
-    if (seeded.current || !messages.length) return;
+    if (seeded.current || !messages) return;
     seeded.current = true;
     if (reply && !reply.pending) setHiddenFor(reply.id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- только первая порция сообщений
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- только первая загрузка
   }, [messages]);
   useEffect(() => {
     if (!reply || reply.pending || hover || hiddenFor === reply.id) return;

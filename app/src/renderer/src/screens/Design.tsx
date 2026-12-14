@@ -520,20 +520,23 @@ function DesignEditor({ chatId }: { chatId: string }) {
     top: 64,
     bottom: 80,
   };
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  /** null — чат ещё не загружен. */
+  const [messages, setMessages] = useState<ChatMessage[] | null>(null);
   const [hiddenFor, setHiddenFor] = useState<string | null>(null);
   const [hover, setHover] = useState(false);
   // Сообщения в очереди — ещё не ход: последним остаётся ответ агента (иначе, пока он пишет, поле переставало
   // светиться и пропадал его курсор на холсте — как будто агент закончил).
-  const last = [...messages].reverse().find((m) => !m.queued);
+  const last = [...(messages ?? [])].reverse().find((m) => !m.queued);
   const reply = last?.role === 'assistant' ? last : null;
   // Открыли сессию — старый ответ всплывашкой не показываем.
+  // Решает первая загрузка чата, пусть и пустая: быстрый ответ приходит сразу законченным, и по первым сообщениям его
+  // не отличить от старого.
   const seeded = useRef(false);
   useEffect(() => {
-    if (seeded.current || !messages.length) return;
+    if (seeded.current || !messages) return;
     seeded.current = true;
     if (reply && !reply.pending) setHiddenFor(reply.id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- только первая порция сообщений
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- только первая загрузка
   }, [messages]);
   useEffect(() => {
     if (!reply || reply.pending || hover || hiddenFor === reply.id) return;

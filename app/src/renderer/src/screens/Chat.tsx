@@ -132,7 +132,7 @@ export function ChatScreen({
   embedded?: boolean;
   /** Под ответом агента — своё (у дизайна: «Отменить правки макета»). */
   messageExtra?: (m: ChatMessage) => ReactNode;
-  /** Сообщения чата — при каждом изменении (у дизайна: всплывашка с ответом агента над холстом). */
+  /** Сообщения чата — когда он загрузился и при каждом изменении (у дизайна: всплывашка с ответом агента над холстом). */
   onMessages?: (messages: ChatMessage[]) => void;
   /**
    * full — лента и поле ввода; feed — только лента; pill — только поле в одну строку: редкое (вложения, папка,
@@ -607,7 +607,10 @@ export function ChatScreen({
   const bgBar = <BgBar messages={messages} inFeed={layout === 'feed'} />;
   const onMessagesRef = useRef(onMessages);
   onMessagesRef.current = onMessages;
-  useEffect(() => onMessagesRef.current?.(chat?.messages ?? []), [chat?.messages]);
+  const loadedMessages = chat?.messages;
+  useEffect(() => {
+    if (loadedMessages) onMessagesRef.current?.(loadedMessages);
+  }, [loadedMessages]);
   const projectPath = chat ? chat.projectPath : draft.projectPath;
   const modelOptions = useModelOptions(projectPath);
   /** Режим «Создать»: следующее сообщение — явная просьба сгенерировать картинку. */
