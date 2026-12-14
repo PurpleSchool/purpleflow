@@ -17,6 +17,7 @@ import {
   type AgentRunOptions,
   type AgentStep,
 } from './common.js';
+import { DESIGN_MCP_NAME } from '../designbridge.js';
 import { toolName, toolView } from './tools.js';
 
 /**
@@ -423,8 +424,18 @@ class Rpc {
   }
 }
 
-/** Доп. MCP-серверы для ACP (session/new, session/resume): http без заголовков — адрес уже подписан. */
-export const acpMcp = (list: AgyOptions['mcp']) => (list ?? []).map((m) => ({ type: 'http', name: m.name, url: m.url, headers: [] }));
+/**
+ * Доп. MCP-серверы для ACP (session/new, session/resume): http без заголовков — адрес уже подписан.
+ * Редактору макета — ?brief: agy молча выбрасывает длинные инструменты, когда бюджет сессии забит
+ * скиллами и другими MCP, и без короткого объявления пропадает design_execute (#91).
+ */
+export const acpMcp = (list: AgyOptions['mcp']) =>
+  (list ?? []).map((m) => ({
+    type: 'http',
+    name: m.name,
+    url: m.name.startsWith(DESIGN_MCP_NAME) ? `${m.url}?brief` : m.url,
+    headers: [],
+  }));
 
 export async function runAgy(o: AgyOptions): Promise<AgentResult> {
   const env = agyEnv(o);

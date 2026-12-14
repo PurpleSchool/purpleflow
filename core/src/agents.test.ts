@@ -790,7 +790,11 @@ test('MCP дизайна у всех агентов чата: claude — в --mc
   const codex = codexArgs({ cwd: '/w', sandbox: 'read-only', mcp }, { lastFile: '/l' }).join(' ');
   assert.match(codex, /mcp_servers\.purpleflow-design\.url="http:\/\/127\.0\.0\.1:9\/mcp\/a\/b\/c\/sig"/);
   assert.match(codex, /mcp_servers\.purpleflow-design\.tools\.design_set\.approval_mode="approve"/);
-  assert.deepEqual(acpMcp(mcp), [{ type: 'http', name: 'purpleflow-design', url: mcp[0].url, headers: [] }]);
+  // Редактору макета — ?brief: длинное объявление design_execute agy выбрасывает (#91); чужие адреса — как есть.
+  assert.deepEqual(acpMcp([...mcp, { name: 'app', url: 'http://127.0.0.1:1/app', tools: [] }]), [
+    { type: 'http', name: 'purpleflow-design', url: `${mcp[0].url}?brief`, headers: [] },
+    { type: 'http', name: 'app', url: 'http://127.0.0.1:1/app', headers: [] },
+  ]);
   assert.deepEqual(JSON.parse(opencodeConfig({ mcp })!).mcp, { 'purpleflow-design': { type: 'remote', url: mcp[0].url, enabled: true } });
 });
 

@@ -7,6 +7,7 @@
 // MCP: http://127.0.0.1:<порт>/mcp/<чат>/<ход>/<файл>/<подпись> — путь подписан ключом запуска, ядро строит его
 // само (core/src/designbridge.ts); «ход» — id ответа агента: по нему отменяются все правки этого хода.
 import { ScoutWatch } from './designScout';
+import { briefTool } from './designBrief';
 import { patchFailed, rememberFailed, runScript, updateFailed } from './designExec';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -712,12 +713,14 @@ interface Ctx {
   file: string;
   /** Только чтение: макет не правится (верстальщику в чате и задаче); код, токены, ассеты и сверка — можно. */
   readonly?: boolean;
+  /** Адрес с ?brief (agy): design_execute объявлен коротко, справка — вызовом без input. На права не влияет, поэтому не в подписи. */
+  brief?: boolean;
 }
 
 function ctxOf(url: string | undefined): Ctx | null {
-  const m = /^\/mcp\/([\w-]+)\/([\w-]+)\/([\w-]+)(?:\/(ro))?\/([0-9a-f]{32})\/?$/.exec(url ?? '');
+  const m = /^\/mcp\/([\w-]+)\/([\w-]+)\/([\w-]+)(?:\/(ro))?\/([0-9a-f]{32})\/?(\?brief)?$/.exec(url ?? '');
   if (!m) return null;
-  const [, s, t, f, ro, sig] = m;
+  const [, s, t, f, ro, sig, brief] = m;
   const want = Buffer.from(sign(`${s}/${t}/${f}${ro ? '/ro' : ''}`));
   const got = Buffer.from(sig);
   if (want.length !== got.length || !crypto.timingSafeEqual(want, got)) return null;
@@ -726,6 +729,7 @@ function ctxOf(url: string | undefined): Ctx | null {
     turn: Buffer.from(t, 'base64url').toString(),
     file: Buffer.from(f, 'base64url').toString(),
     readonly: Boolean(ro),
+    brief: Boolean(brief),
   };
 }
 
@@ -1294,6 +1298,7 @@ async function callTool(ctx: Ctx, name: string, args: Json) {
       const editId = typeof args.editId === 'string' && Array.isArray(args.edits) ? args.editId : undefined;
       if (editId) code = patchFailed(editId, args.edits as unknown as { find: string; replace: string; all?: boolean }[]);
       else if (typeof args.input === 'string' && args.input.trim()) code = args.input;
+      else if (ctx.brief && !args.editId) return text(DESIGN_TOOLS.find((t) => t.name === 'design_execute')!.description);
       else return text('Нужен input — скрипт, или editId с edits — правка упавшего', true);
       const r = runScript({ raw, code, session: ctx.session, readonly: ctx.readonly });
       if (!r.ok) {
@@ -1756,7 +1761,7 @@ async function rpc(ctx: Ctx, m: { id?: number | string; method: string; params?:
     case 'tools/list':
       return reply({
         tools: DESIGN_TOOLS.filter((t) => (ctx.readonly ? DESIGN_READ_TOOLS.has(t.name) : !DESIGN_LEGACY_TOOLS.has(t.name))).map(
-          ({ write: _w, ...t }) => (void _w, t),
+          ({ write: _w, ...t }) => (void _w, ctx.brief ? briefTool(t) : t),
         ),
       });
     case 'tools/call': {

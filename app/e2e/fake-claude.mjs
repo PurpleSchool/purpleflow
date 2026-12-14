@@ -565,7 +565,22 @@ if (/ДИЗАЙН_СКРИПТ/.test(prompt)) {
   }).then((r) => r.json());
   const names = (list.result?.tools ?? []).map((t) => t.name);
   const seen = `видно: execute=${names.includes('design_execute')} set=${names.includes('design_set')} tree=${names.includes('design_tree')} image=${names.includes('design_image')}`;
-  reply([ok.text.replace(/\n/g, ' | '), `картинок ${ok.images}`, bad.text.split('\n')[0], fixed.text.split('\n')[0], seen].join(' ## '));
+  // Адрес для agy (?brief): главный инструмент объявлен коротко, справка — вызовом без input.
+  const brief = async (method, params) => {
+    const r = await fetch(`${server.url}?brief`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: ++n, method, params }),
+    });
+    return (await r.json()).result;
+  };
+  const decl = (await brief('tools/list')).tools.find((t) => t.name === 'design_execute');
+  const full = list.result.tools.find((t) => t.name === 'design_execute');
+  const help = await brief('tools/call', { name: 'design_execute', arguments: {} });
+  const agy = `agy: короче=${decl.description.length * 5 < full.description.length} справка=${!help.isError && help.content[0].text === full.description}`;
+  reply(
+    [ok.text.replace(/\n/g, ' | '), `картинок ${ok.images}`, bad.text.split('\n')[0], fixed.text.split('\n')[0], seen, agy].join(' ## '),
+  );
 }
 
 // ДИЗАЙН_ОБРАЗЕЦ: быстрый старт — сводка стиля экрана, два узла одним вызовом и копия экрана с новым текстом.

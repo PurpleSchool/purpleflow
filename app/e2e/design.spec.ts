@@ -1869,6 +1869,8 @@ test('дизайн: design_execute — копия, проверка раскла
     expect(said).toMatch(/## Готово: правок 2\. ## /);
     // Сессии «Дизайна» видны скрипт и то, чего в нём нет; поузловые инструменты скрыты.
     expect(said).toContain('видно: execute=true set=false tree=false image=true');
+    // agy: короткое объявление, справка по API — вызовом без скрипта (#91).
+    expect(said).toContain('agy: короче=true справка=true');
     type N = { id: string; name?: string; x?: number; content?: string; children?: N[] };
     const copy = async () => (JSON.parse(await onDisk(page, file)) as { children: N[] }).children.find((c) => c.id !== 'screen');
     await expect.poll(async () => (await copy())?.name).toBe('Сломано');
