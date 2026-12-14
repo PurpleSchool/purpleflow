@@ -1,5 +1,6 @@
 // Оплата и вход PurpleSchool: почему предлагаем, куда ведём и когда предупреждать заранее.
 // Только чистые функции — их проверяют тесты; хук баланса — в useBalance.ts, плашки — в components/BillingCta.tsx.
+import type { FailureKind } from '@purpleflow/core';
 import type { AccountOverview } from '../../../shared/ipc';
 import { failureKind, type CtaPlace, type CtaReason } from '../../../shared/usage-events';
 
@@ -11,10 +12,10 @@ export function plansUrl(place: CtaPlace, reason: CtaReason): string {
   return `${PLANS_PAGE}?${q.toString()}#ai-proxy-plans`;
 }
 
-/** Что предложить по тексту ошибки агента: пополнить, оформить подписку (пробный баланс) или войти заново. */
-export function ctaForError(error: string | undefined): Extract<CtaReason, 'balance' | 'trial' | 'auth'> | null {
+/** Что предложить по ошибке агента: пополнить, оформить подписку (пробный баланс) или войти заново. known — причина из ядра. */
+export function ctaForError(error: string | undefined, known?: FailureKind): Extract<CtaReason, 'balance' | 'trial' | 'auth'> | null {
   if (!error) return null;
-  const kind = failureKind(error);
+  const kind = known ?? failureKind(error);
   return kind === 'balance' || kind === 'trial' || kind === 'auth' ? kind : null;
 }
 

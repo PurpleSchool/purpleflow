@@ -24,6 +24,7 @@ import { detachOps, instanceNode, makeComponentOps, toLibraryOps, unmakeComponen
 import { cloneOps, styleDigest } from '../../../design/src/inspect';
 import { findRepeats, replaceWithInstanceOps } from '../../../design/src/repeats';
 import { applyOps, OpError, penFormat, stringifyPen, touched, type DesignOp, type RawNode, type RawPen } from '../../../design/src/ops';
+import { recordAgentTool, recordFeature } from './usage-events';
 
 export interface Batch {
   id: string;
@@ -437,6 +438,7 @@ export function registerDesignIpc(win: () => WebContents | null) {
   });
   ipcMain.handle('design:apply', (_e, file: string, session: string, ops: DesignOp[]) => {
     const b = applyBatch(file, { session, by: 'human', ops });
+    recordFeature('design_edit');
     return { version: b.version, applied: b.applied };
   });
   ipcMain.handle('design:undo', (_e, file: string, o: { session: string; turn?: string; force?: boolean }) => undo(file, o));
@@ -484,6 +486,7 @@ export function registerDesignIpc(win: () => WebContents | null) {
     const r = w ? await dialog.showSaveDialog(w, opts) : await dialog.showSaveDialog(opts);
     if (r.canceled || !r.filePath) return null;
     fs.writeFileSync(r.filePath, format === 'tailwind' ? tokensTailwind(set) : format === 'json' ? tokensJson(set) : tokensCss(set));
+    recordFeature('design_tokens_export');
     return r.filePath;
   });
   ipcMain.handle('design:libraries', (_e, dir: string) => {
@@ -501,6 +504,7 @@ export function registerDesignIpc(win: () => WebContents | null) {
     if (!file.toLowerCase().endsWith('.lib.pen')) throw new Error('Библиотека — файл .lib.pen');
     if (fs.existsSync(file)) throw new Error(`Файл уже есть: ${path.basename(file)}`);
     fs.writeFileSync(file, `${JSON.stringify({ version: '2.25', ...raw, children: raw.children ?? [] }, null, 2)}\n`, { flag: 'wx' });
+    recordFeature('design_library');
     return file;
   });
   ipcMain.handle('design:redo', (_e, file: string, session: string) => redo(file, session));
@@ -1766,8 +1770,9 @@ async function rpc(ctx: Ctx, m: { id?: number | string; method: string; params?:
       });
     case 'tools/call': {
       const name = String(m.params?.name ?? '');
+      const input = (m.params?.arguments as Json) ?? {};
       try {
-        const res = (await callTool(ctx, name, (m.params?.arguments as Json) ?? {})) as {
+        const res = (await callTool(ctx, name, input)) as {
           content: { type: string; text?: string }[];
           isError?: boolean;
           wrote?: boolean;
@@ -1775,10 +1780,13 @@ async function rpc(ctx: Ctx, m: { id?: number | string; method: string; params?:
         // Разведка без правок затянулась — напоминание прямо в ответе. Ошибка правки — не правка.
         const write = ((DESIGN_TOOLS.find((t) => t.name === name)?.write ?? false) || Boolean(res.wrote)) && !res.isError;
         delete res.wrote;
+        // Справка по design_execute (agy, вызов без скрипта) — ещё не его вызов.
+        if (!(ctx.brief && name === 'design_execute' && !input.input && !input.editId)) recordAgentTool(ctx.session, name, !res.isError);
         const nudge = ctx.readonly ? null : scout.note(`${ctx.session}/${ctx.turn}`, name, write);
         if (nudge) res.content = [...res.content, { type: 'text', text: nudge.trim() }];
         return reply(res);
       } catch (e) {
+        recordAgentTool(ctx.session, name, false);
         return reply(text(e instanceof Error ? e.message : String(e), true));
       }
     }

@@ -95,7 +95,7 @@ export function Banner({ run }: { run: RunFile }) {
   }
   if (run.status === 'cancelled') return <CancelledBanner run={run} />;
   if (run.status === 'stopped' && run.message) {
-    const failed = run.attempts.some((a) => a.status === 'failed' && a.error === run.message);
+    const failed = [...run.attempts].reverse().find((a) => a.status === 'failed' && a.error === run.message);
     return (
       <div className={`banner ${failed ? 'b-coral' : 'b-amber'}`}>
         {failed ? <ShieldAlert size={18} /> : <Hand size={18} />}
@@ -105,6 +105,7 @@ export function Banner({ run }: { run: RunFile }) {
           {failed && (
             <BillingCard
               error={run.message}
+              kind={failed.errorKind}
               place="run_error"
               dedupe={run.id}
               retry="Затем нажмите «Продолжить» — стадия начнётся заново."

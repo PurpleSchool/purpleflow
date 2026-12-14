@@ -1,6 +1,7 @@
 // Протокол ядра: события (ядро → окно) и команды (окно → ядро).
 
 import type { ChatFile } from './chat.js';
+import type { FailureKind } from './failure.js';
 import type {
   ControlAction,
   GateId,
@@ -68,8 +69,9 @@ export type CoreEvent =
   | { type: 'gate.decided'; runId: string; gate: GateId; decision: GateDecisionKind; by: 'human' | 'autopilot'; limit?: GateLimitInfo }
   /** Прогон ушёл с ворот без решения на них: «Переделать попытку», «Вернуться к плану», «Пропустить проверки», «Стоп», удаление. */
   | { type: 'gate.left'; runId: string; gate: GateId; via: GateLeftVia }
-  | { type: 'stage.failed'; runId: string; stage: StageId; error: string }
-  | { type: 'run.finished'; runId: string; status: RunStatus; message?: string; reason?: FinishReason }
+  | { type: 'stage.failed'; runId: string; stage: StageId; error: string; kind: FailureKind }
+  /** kind — почему прогон не начался (reason: start_failed); у сбоя стадии причина — в stage.failed. */
+  | { type: 'run.finished'; runId: string; status: RunStatus; message?: string; reason?: FinishReason; kind?: FailureKind }
   /** Кадр браузера агента визуальной проверки (JPEG base64); null — трансляция закончилась. */
   | { type: 'visual.frame'; runId: string; frame: { data: string; url: string; width: number; height: number } | null }
   /** Вкладки владельца в окне больше не нужны (визуальная проверка или самопроверка кончилась) — окно их закрывает. */
@@ -83,7 +85,9 @@ export type CoreEvent =
   | { type: 'run.deleted'; runId: string }
   /** Чат изменился: новое сообщение, кусок ответа или конец хода; busy — агент отвечает. */
   | { type: 'chat.updated'; chat: ChatFile; busy: boolean }
-  | { type: 'chat.deleted'; chatId: string };
+  | { type: 'chat.deleted'; chatId: string }
+  /** Агент чата вызвал инструмент ядра (app_*, ui_show) — для статистики. */
+  | { type: 'agent.tool'; chatId: string; tool: string; ok: boolean };
 
 export interface StartRunInput {
   projectPath: string;

@@ -17,7 +17,7 @@ import {
 } from './agents/claude.js';
 import { codexArgs, codexItemSteps, codexMinFor, codexProxyBase, runCodex, versionBelow, type CodexOptions } from './agents/codex.js';
 import { questionsOf, todosOf, toolName, toolView } from './agents/tools.js';
-import { addUsage, clip, emptyUsage, explainError, type AgentRunOptions, type AgentStep } from './agents/common.js';
+import { addUsage, clip, emptyUsage, explainError, explainFailure, type AgentRunOptions, type AgentStep } from './agents/common.js';
 import { killGroup } from './proc.js';
 
 const unix = { skip: process.platform === 'win32' };
@@ -195,6 +195,21 @@ test('addUsage: стоимость остаётся неизвестной, ес
 test('clip: короткое как есть, длинное — с пометкой, сколько срезано', () => {
   assert.equal(clip('  abc  '), 'abc');
   assert.match(clip('abcdef', 3), /^abc.*\+3/);
+});
+
+test('explainFailure: причина — из той же ветки, что и сообщение', () => {
+  const kind = (raw: string) => explainFailure('claude', raw).kind;
+  assert.equal(kind('Модель «opus» недоступна на пробном балансе. Оформите подписку'), 'trial');
+  assert.equal(kind('HTTP 401'), 'auth');
+  assert.equal(kind('credit balance is too low'), 'balance');
+  assert.equal(kind('Error 429 Too Many Requests'), 'rate_limit');
+  assert.equal(kind('model gpt-x not found'), 'model');
+  assert.equal(kind('getaddrinfo ENOTFOUND'), 'network');
+  assert.equal(kind('Command timed out'), 'timeout');
+  assert.equal(kind('Prompt is too long'), 'agent_limit');
+  assert.equal(kind(''), 'agent_exit');
+  assert.equal(kind('код выхода 1'), 'agent_exit');
+  assert.equal(kind('TypeError: cannot read'), 'other');
 });
 
 test('explainError: типовые сбои и запасной вариант', () => {
@@ -641,11 +656,16 @@ test('runClaude: сбои — ошибка в result, выход без result, 
   const a = await runClaude(options(failed.bin, failed.dir).opts);
   assert.equal(a.ok, false);
   assert.match(a.error ?? '', /кредиты/);
+  assert.equal(a.kind, 'balance');
+
+  const turns = fakeCli(t, [{ type: 'result', subtype: 'error_max_turns', is_error: true }], { code: 1 });
+  assert.equal((await runClaude(options(turns.bin, turns.dir).opts)).kind, 'agent_limit');
 
   const silent = fakeCli(t, [], { code: 3 });
   const b = await runClaude(options(silent.bin, silent.dir).opts);
   assert.equal(b.ok, false);
   assert.match(b.error ?? '', /код выхода 3/);
+  assert.equal(b.kind, 'agent_exit');
 
   const crashed = fakeCli(t, [{ type: 'error', message: 'Сбой модели' }, 'B'.repeat(200)], { code: 1 });
   const c = await runClaude(options(crashed.bin, crashed.dir).opts);
@@ -654,6 +674,7 @@ test('runClaude: сбои — ошибка в result, выход без result, 
 
   const missing = await runClaude(options(path.join(silent.dir, 'нет'), silent.dir).opts);
   assert.match(missing.error ?? '', /не запустился/);
+  assert.equal(missing.kind, 'tool_missing');
 });
 
 test('runClaude: «Стоп» и зависание', unix, async (t) => {
@@ -669,6 +690,7 @@ test('runClaude: «Стоп» и зависание', unix, async (t) => {
   assert.equal(idle.ok, false);
   assert.equal(idle.stopped, undefined);
   assert.match(idle.error ?? '', /завис/);
+  assert.equal(idle.kind, 'agent_hung');
 });
 
 const codexOpts = (bin: string, dir: string, p: Partial<CodexOptions> = {}) => {

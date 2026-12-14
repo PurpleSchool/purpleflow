@@ -1,5 +1,6 @@
 // Режим «Ревью кода»: ревьюер только читает выбранный код и оставляет замечания; правок, проверок и коммита нет.
 import { c } from '../agents/common.js';
+import { FailureError } from '../failure.js';
 import { isImageFile } from '../files.js';
 import { Git } from '../git.js';
 import { formatItem } from '../items.js';
@@ -65,7 +66,8 @@ export async function stageCodeReview(k: Kernel, run: RunFile) {
   });
   k.afterAgent(run, attempt, { ...res, text: '' });
   const reply = parseReview(res.text);
-  if (!reply) throw new Error(`Ревьюер вернул ответ не в формате JSON { blocking, notes }:\n${res.text.slice(0, 500)}`);
+  if (!reply)
+    throw new FailureError('bad_answer', `Ревьюер вернул ответ не в формате JSON { blocking, notes }:\n${res.text.slice(0, 500)}`);
   const seen = new Set<string>();
   const uniq = (items: ReviewItem[]) =>
     items.filter((i) => {

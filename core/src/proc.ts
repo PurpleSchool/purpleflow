@@ -2,6 +2,7 @@ import spawn from 'cross-spawn';
 import type { ChildProcess } from 'node:child_process';
 import type { Writable } from 'node:stream';
 import treeKill from 'tree-kill';
+import { FailureError } from './failure.js';
 import { trace } from './trace.js';
 
 export interface RunOptions {
@@ -329,12 +330,15 @@ export function run(cmd: string, args: string[], opts: RunOptions): Promise<RunR
   });
 }
 
-/** Короткая команда без потокового вывода; бросает ошибку при ненулевом коде. */
+/** Короткая команда git без потокового вывода; бросает ошибку при ненулевом коде. */
 export async function exec(cmd: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, timeoutMs = 60_000): Promise<string> {
   const r = await run(cmd, args, { cwd, env, timeoutMs });
-  if (r.spawnError) throw new Error(`${cmd}: ${r.spawnError}`);
+  if (r.spawnError) throw new FailureError('tool_missing', `${cmd}: ${r.spawnError}`);
   if (r.code !== 0) {
-    throw new Error(`${cmd} ${args.join(' ')} → код ${r.code}${r.timedOut ? ' (таймаут)' : ''}\n${(r.stderr || r.stdout).trim()}`);
+    throw new FailureError(
+      'workspace',
+      `${cmd} ${args.join(' ')} → код ${r.code}${r.timedOut ? ' (таймаут)' : ''}\n${(r.stderr || r.stdout).trim()}`,
+    );
   }
   return r.stdout;
 }

@@ -1578,7 +1578,9 @@ function DesignEditor({ chatId }: { chatId: string }) {
                 </div>
                 <div className="design-bubble-actions">
                   {turns.includes(bubble.id) && <UndoTurn label="Отменить правки" onUndo={() => void undoTurn(bubble.id)} />}
-                  {bubble.error && !bubble.stopped && <BillingCard compact error={bubble.error} place="design_bubble" dedupe={bubble.id} />}
+                  {bubble.error && !bubble.stopped && (
+                    <BillingCard compact error={bubble.error} kind={bubble.errorKind} place="design_bubble" dedupe={bubble.id} />
+                  )}
                   <button type="button" onClick={openChat}>
                     Открыть чат
                   </button>

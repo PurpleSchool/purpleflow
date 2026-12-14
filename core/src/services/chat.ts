@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { emptyUsage, type AgentResult, type AgentStep } from '../agents/common.js';
 import { isImageFile } from '../files.js';
+import { failureOf } from '../failure.js';
 import { Git } from '../git.js';
 import { imageDataUrl, writeFiles } from './attachments.js';
 import { chatDrewImages, mentionsReference, refsBlock, uploadRefs } from './mediarefs.js';
@@ -887,7 +888,7 @@ async function turn(k: Kernel, chat: ChatFile, batch: ChatMessage[], compact = f
       for (const f of before.keys()) if (!after.has(f)) changed.push(f);
     }
   } catch (e) {
-    res = { ok: false, text: '', usage: emptyUsage(), error: (e as Error).message };
+    res = { ok: false, text: '', usage: emptyUsage(), error: (e as Error).message, kind: failureOf(e) };
   } finally {
     if (timer) clearTimeout(timer);
     if (compactTimer) clearTimeout(compactTimer);
@@ -897,7 +898,7 @@ async function turn(k: Kernel, chat: ChatFile, batch: ChatMessage[], compact = f
   if (compactStuck) {
     for (const [i, p] of parts.entries())
       if (p.kind === 'notice' && p.key === 'compact') parts[i] = { kind: 'notice', level: 'error', key: 'compact', text: COMPACT_STUCK };
-    res = { ...res, ok: false, stopped: false, error: COMPACT_STUCK };
+    res = { ...res, ok: false, stopped: false, error: COMPACT_STUCK, kind: 'agent_hung' };
   }
 
   // Сжатие прошло, но CLI не сообщил о нём (старая версия) — всё равно говорим, что сделано.
@@ -918,7 +919,10 @@ async function turn(k: Kernel, chat: ChatFile, batch: ChatMessage[], compact = f
   if (changed?.length) answer.changedFiles = [...new Set(changed)];
   if (chat.edits && !chat.fullAccess && !res.stopped && needsFullAccess(parts)) answer.needsFullAccess = true;
   if (res.stopped) answer.stopped = true;
-  else if (!res.ok) answer.error = res.error ?? 'Агент не ответил';
+  else if (!res.ok) {
+    answer.error = res.error ?? 'Агент не ответил';
+    answer.errorKind = res.kind ?? 'other';
+  }
   save(k, chat);
   // Название ещё не придумано (ранний запрос не удался) — ещё раз после первого удачного ответа, уже с ним.
   if (titlingNow.has(chat.id)) {

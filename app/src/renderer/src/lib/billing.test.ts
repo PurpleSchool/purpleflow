@@ -41,6 +41,9 @@ test('предложение по ошибке: баланс, пробный, к
   assert.equal(ctaForError('claude: прокси PurpleSchool отклонил ключ.'), 'auth');
   assert.equal(ctaForError('claude: нет соединения с прокси PurpleSchool. Проверьте сеть.'), null);
   assert.equal(ctaForError(undefined), null);
+  // Причина из ядра важнее слов в тексте.
+  assert.equal(ctaForError('Команда подготовки упала: src/billing.ts', 'setup'), null);
+  assert.equal(ctaForError('claude: что-то новое', 'balance'), 'balance');
 });
 
 test('плашка баланса: всё хорошо — нет', () => {

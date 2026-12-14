@@ -10,7 +10,7 @@ import {
   crlf,
   defined,
   emptyUsage,
-  explainError,
+  explainFailure,
   plainOutput,
   type AgentResult,
   type AgentRunOptions,
@@ -308,17 +308,18 @@ export async function runCodex(o: CodexOptions): Promise<AgentResult> {
       text,
       usage,
       timedOut: true,
+      kind: r.idle ? 'agent_hung' : 'timeout',
       error: r.idle
         ? `codex: молчал ${Math.round((o.idleTimeoutMs ?? 0) / 60000)} мин — похоже, завис; остановлен`
         : `codex: превышен предельный таймаут ${Math.round(o.timeoutMs / 60000)} мин`,
     };
-  if (r.spawnError) return { ok: false, text: '', usage, error: `codex не запустился: ${r.spawnError}` };
+  if (r.spawnError) return { ok: false, text: '', usage, kind: 'tool_missing', error: `codex не запустился: ${r.spawnError}` };
   if (r.code !== 0 || (errors.length && !text.trim())) {
     const auth = o.proxy?.baseUrl ? 'proxy' : 'login';
     // Новая модель на старом codex падает невнятно — проверяем версию только при сбое, запуск не замедляется.
     const old = await codexTooOld(o.bin, o.env, o.model);
-    if (old) return { ok: false, text, usage, error: old };
-    return { ok: false, text, usage, error: explainError('codex', [...errors, r.stderr].join('\n') || `код выхода ${r.code}`, auth) };
+    if (old) return { ok: false, text, usage, kind: 'model', error: old };
+    return { ok: false, text, usage, ...explainFailure('codex', [...errors, r.stderr].join('\n') || `код выхода ${r.code}`, auth) };
   }
   return { ok: true, text, usage };
 }

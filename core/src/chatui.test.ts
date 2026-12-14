@@ -8,7 +8,7 @@ import { applyStep } from './chatparts.js';
 import type { ChatAnswer } from './chatparts.js';
 import { UI_IMAGE_NAME, uiMcp, uiPaths, uiTurns } from './services/uimcp.js';
 import type { Kernel } from './kernel.js';
-import type { ChatUiSurface } from './types.js';
+import type { ChatUiSurface, CoreEvent } from './types.js';
 
 test('карточка ui_show: блоки проверяются, лишнее отбрасывается, ошибка — понятной строкой', () => {
   const ok = parseUiSurface({
@@ -86,7 +86,8 @@ test('карточка ui_show: блоки проверяются, лишнее 
 });
 
 test('карточка ui_show: вызов через MCP кладёт её в текущий ход, без хода и с ошибкой — отказ агенту', async () => {
-  const k = {} as Kernel;
+  const events: CoreEvent[] = [];
+  const k = { emit: (e: CoreEvent) => events.push(e) } as unknown as Kernel;
   const mcp = await uiMcp(k, 'chat-1');
   assert.ok(mcp);
   assert.deepEqual(mcp.tools, ['ui_show']);
@@ -120,6 +121,11 @@ test('карточка ui_show: вызов через MCP кладёт её в �
     assert.equal(r.json!.result.isError, true);
     assert.match(r.json!.result.content[0].text, /Карточка не показана: blocks\[0\]\.type/);
     assert.equal(got.length, 1);
+    // Каждый вызов — событие для статистики: без аргументов, с исходом.
+    assert.deepEqual(
+      events,
+      [false, true, false].map((ok) => ({ type: 'agent.tool', chatId: 'chat-1', tool: 'ui_show', ok })),
+    );
   } finally {
     uiTurns.delete('chat-1');
     fs.rmSync(dir, { recursive: true, force: true });

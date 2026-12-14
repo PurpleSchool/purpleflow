@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { failureOf } from './failure.js';
 import { emptyUsage, type AgentResult, type AgentRunOptions } from './agents/common.js';
 import { halt, restore } from './engine.js';
 import { decide, waitGate } from './gates.js';
@@ -567,7 +568,7 @@ test('запуск из очереди: проект на другой ветк�
   await core.settingsChanged();
   const r = await until(run.id, (x) => x.status === 'stopped');
   assert.match(r.message!, /Не удалось начать прогон: Проект сейчас на ветке main/);
-  assert.ok(finished.some((e) => e.type === 'run.finished' && e.runId === run.id && e.reason === 'start_failed'));
+  assert.ok(finished.some((e) => e.type === 'run.finished' && e.runId === run.id && e.reason === 'start_failed' && e.kind === 'workspace'));
   await assert.rejects(core.dispatch({ type: 'run.resume', runId: run.id }), /Переключитесь на purpleflow\/x/);
   assert.equal(k.mustLoad(run.id).status, 'stopped');
 });
@@ -955,7 +956,7 @@ test('быстрая правка: сбой подготовки останав�
     implAttemptsUsed: 0,
   });
 
-  await assert.rejects(stageImplement(k, run), /Команда подготовки.*кодом 9/);
+  await assert.rejects(stageImplement(k, run), (e: Error) => /Команда подготовки.*кодом 9/.test(e.message) && failureOf(e) === 'setup');
   assert.equal(fs.existsSync(path.join(repo, 'lint.log')), false);
   assert.equal(k.mustLoad(run.id).prepared, false);
   assert.equal(run.implAttemptsUsed, 0);

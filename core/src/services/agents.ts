@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { addUsage, type AgentResult } from '../agents/common.js';
 import { prependPath } from '../env.js';
+import { FailureError } from '../failure.js';
 import { StopSignal } from '../runtime.js';
 import type { Kernel } from '../kernel.js';
 import type { AgentKind, Role, RunFile } from '../types.js';
@@ -60,7 +61,13 @@ export async function service(k: Kernel, o: ServiceOptions): Promise<AgentResult
   const second = await serviceOn(k, other, undefined, o);
   const usage = addUsage(res.usage, second.usage);
   if (second.ok) return { ...second, usage };
-  return { ...second, usage, error: `${res.error ?? `${agent}: без ответа`}; ${second.error ?? `${other}: без ответа`}` };
+  // Причина — у своего агента: запасной только пробовал его выручить.
+  return {
+    ...second,
+    usage,
+    kind: res.kind ?? second.kind,
+    error: `${res.error ?? `${agent}: без ответа`}; ${second.error ?? `${other}: без ответа`}`,
+  };
 }
 
 async function serviceOn(k: Kernel, agent: AgentKind, model: string | undefined, o: ServiceOptions): Promise<AgentResult> {
@@ -132,7 +139,8 @@ function checkOwner(k: Kernel, o: ServiceOptions) {
 export async function serviceAgent(k: Kernel): Promise<AgentKind> {
   for (const a of AGENT_KINDS) if (await k.hasTool(a)) return a;
   const on = enabledAgents(k.opts.getSettings());
-  throw new Error(
+  throw new FailureError(
+    'tool_missing',
     on.length === 1 ? `Не найден ${on[0]}. Укажите путь в настройках.` : `Не найдены ни ${on.join(', ни ')}. Укажите пути в настройках.`,
   );
 }

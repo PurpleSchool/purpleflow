@@ -164,7 +164,7 @@ export function AssistantMessage({
       {m.changedFiles?.length ? <ChangedFiles files={m.changedFiles} /> : null}
       {m.stopped && <p className="chat-note">Ответ остановлен.</p>}
       {m.error && <p className="chat-msg-error">{cleanErr(m.error)}</p>}
-      {m.error && !m.stopped && <BillingCard error={m.error} place="chat_error" dedupe={m.id} />}
+      {m.error && !m.stopped && <BillingCard error={m.error} kind={m.errorKind} place="chat_error" dedupe={m.id} />}
       {footer.length > 0 && <p className="chat-meta">{footer.join(' · ')}</p>}
     </div>
   );

@@ -46,6 +46,7 @@ import {
   recordCta,
   recordRunStart,
   recordSetup,
+  recordFeature,
   recordUsage,
   recordUsageCommand,
   recordUsageEvent,
@@ -596,6 +597,7 @@ handle('dictation:remove', (_e, id: string) => removeModel(String(id)));
 handle('dictation:mic', () => micAccess());
 handle('dictation:transcribe', (_e, wav: Uint8Array, model: string, lang: string) => {
   if (!(wav instanceof Uint8Array)) throw new Error('Нет записи');
+  recordFeature('dictation');
   return transcribe(wav, String(model), String(lang));
 });
 // Макеты .pen: открыть существующий и место для нового (папка — по умолчанию проект).
@@ -720,12 +722,19 @@ app.on('web-contents-created', (_e, contents) => {
 
 // Браузер чата: окно сообщает о новой вкладке (webview) — мост отдаёт её агенту чата.
 // Терминал панели чата: оболочка в PTY — у каждого окна свои.
-handle('term:open', (e, o: { cwd: string; cols: number; rows: number }) => openTerminal(e.sender, o));
+handle('term:open', (e, o: { cwd: string; cols: number; rows: number }) => {
+  recordFeature('terminal');
+  return openTerminal(e.sender, o);
+});
 handle('term:resize', (e, id: number, cols: number, rows: number) => resizeTerminal(e.sender, id, cols, rows));
 handle('term:kill', (e, id: number) => killTerminal(e.sender, id));
 ipcMain.on('term:write', (e, id: number, data: string) => writeTerminal(e.sender, id, data));
 
-handle('chatweb:tab', (e, chatId: string, wcId: number, reqId?: string) => registerChatTab(e.sender, chatId, wcId, reqId));
+handle('chatweb:tab', (e, chatId: string, wcId: number, reqId?: string) => {
+  // reqId — вкладку открыл агент.
+  if (!reqId) recordFeature('chat_browser');
+  return registerChatTab(e.sender, chatId, wcId, reqId);
+});
 
 handle('preview:emulate', (e, id: number, mobile: boolean) => {
   const wc = webContents.fromId(id);

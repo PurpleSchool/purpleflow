@@ -9,11 +9,12 @@ import {
   crlf,
   defined,
   emptyUsage,
-  explainError,
+  explainFailure,
   plainOutput,
   type AgentResult,
   type AgentRunOptions,
   type AgentStep,
+  type Failure,
 } from './common.js';
 import { todosOf, toolName, toolView } from './tools.js';
 
@@ -333,26 +334,36 @@ export async function runOpencode(o: OpencodeOptions): Promise<AgentResult> {
       text,
       usage,
       timedOut: true,
+      kind: r.idle ? 'agent_hung' : 'timeout',
       error: r.idle
         ? `opencode: молчал ${Math.round((o.idleTimeoutMs ?? 0) / 60000)} мин — похоже, завис; остановлен`
         : `opencode: превышен предельный таймаут ${Math.round(o.timeoutMs / 60000)} мин`,
     };
-  if (r.spawnError) return { ok: false, text: '', usage, error: `opencode не запустился: ${r.spawnError}` };
+  if (r.spawnError) return { ok: false, text: '', usage, kind: 'tool_missing', error: `opencode не запустился: ${r.spawnError}` };
   // Ошибку модели или провайдера opencode присылает событием и выходит с кодом 0.
   if (r.code !== 0 || (errors.length && !text)) {
     const raw = [...errors, r.stderr].join('\n') || `код выхода ${r.code}`;
-    return { ok: false, text, usage, error: opencodeError(raw, model, Boolean(o.proxy?.baseUrl)) };
+    return { ok: false, text, usage, ...opencodeFailure(raw, model, Boolean(o.proxy?.baseUrl)) };
   }
   return { ok: true, text, usage };
 }
 
 /** Сбой opencode понятной фразой: свои провайдеры он подключает сам, поэтому и подсказки — про его вход и имя модели. */
-export function opencodeError(raw: string, model: string | undefined, proxy: boolean): string {
+export function opencodeFailure(raw: string, model: string | undefined, proxy: boolean): Failure {
   // Неизвестные провайдер или модель opencode отдаёт безликой «Unexpected server error».
   if (/unexpected server error|providermodelnotfound|provider.*not found/i.test(raw))
-    return `opencode: модель ${model ? `«${model}» ` : ''}недоступна. Имя — «провайдер/модель» из списка opencode models; провайдер подключают командой opencode auth login.`;
-  const text = explainError('opencode', raw, proxy ? 'proxy' : 'login');
+    return {
+      kind: 'model',
+      error: `opencode: модель ${model ? `«${model}» ` : ''}недоступна. Имя — «провайдер/модель» из списка opencode models; провайдер подключают командой opencode auth login.`,
+    };
+  const f = explainFailure('opencode', raw, proxy ? 'proxy' : 'login');
   return proxy
-    ? text
-    : text.replace(/Выполните в терминале «opencode» и войдите в аккаунт/, 'Подключите провайдера командой opencode auth login');
+    ? f
+    : {
+        ...f,
+        error: f.error.replace(
+          /Выполните в терминале «opencode» и войдите в аккаунт/,
+          'Подключите провайдера командой opencode auth login',
+        ),
+      };
 }

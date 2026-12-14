@@ -10,15 +10,17 @@ import {
   crlf,
   defined,
   emptyUsage,
-  explainError,
+  explainFailure,
   plainOutput,
   stripAnsi,
   type AgentResult,
   type AgentRunOptions,
   type AgentStep,
+  type Failure,
 } from './common.js';
 import { CANVAS_MCP_NAME, DESIGN_MCP_NAME } from '../designbridge.js';
 import { toolName, toolView } from './tools.js';
+import type { FailureKind } from '../types.js';
 
 /**
  * Antigravity CLI через ACP (Agent Client Protocol): `agy acp` — JSON-RPC по stdin/stdout.
@@ -345,32 +347,49 @@ function rawToolOutput(u: Part): string {
 const EXECUTOR_ERROR = /⚠\s*agent executor error:\s*([\s\S]*)/;
 
 /** Сбой agy понятной фразой. */
-export function agyError(raw: string, proxy: boolean, model?: string): string {
+export const agyError = (raw: string, proxy: boolean, model?: string): string => agyFailure(raw, proxy, model).error;
+
+export function agyFailure(raw: string, proxy: boolean, model?: string): Failure {
+  const fail = (kind: FailureKind, error: string): Failure => ({ kind, error });
   const t = raw.toLowerCase();
   const name = model ? `«${model.replace(EFFORT_SUFFIX, '')}»` : '';
   if (proxy) {
     if (/gemini model is unavailable|not_found|\b404\b/.test(t))
-      return `agy: модели${name ? ` ${name}` : ''} нет в AI-прокси PurpleSchool. Выберите другую модель Gemini из списка, например ${AGY_PROXY_DEFAULT_MODEL}.`;
+      return fail(
+        'model',
+        `agy: модели${name ? ` ${name}` : ''} нет в AI-прокси PurpleSchool. Выберите другую модель Gemini из списка, например ${AGY_PROXY_DEFAULT_MODEL}.`,
+      );
     // Прокси не смог получить ответ у провайдера модели и прячет подробности: дело не в запросе, а в самой модели сейчас.
     if (/api route gemini request failed|provider request failed|upstream_error|\b50[0-4]\b/.test(t))
-      return `agy: провайдер модели ${name || 'Gemini'} сейчас отвечает ошибкой на стороне AI-прокси PurpleSchool. Выберите другую модель, например ${AGY_PROXY_DEFAULT_MODEL}, или повторите позже.`;
+      return fail(
+        'model',
+        `agy: провайдер модели ${name || 'Gemini'} сейчас отвечает ошибкой на стороне AI-прокси PurpleSchool. Выберите другую модель, например ${AGY_PROXY_DEFAULT_MODEL}, или повторите позже.`,
+      );
     if (/\b401\b|\b403\b|api key not valid|invalid api key|unauthenticated|permission_denied/.test(t))
-      return 'agy: прокси PurpleSchool отклонил ключ. Выберите действующий ключ в настройках, во вкладке «Аккаунт».';
+      return fail('auth', 'agy: прокси PurpleSchool отклонил ключ. Выберите действующий ключ в настройках, во вкладке «Аккаунт».');
   }
   if (
     /eligibility check failed|not eligible for antigravity|not (currently )?available in your (location|country|region)|unsupported (region|country)/.test(
       t,
     )
   )
-    return proxy
-      ? 'agy: Antigravity отклонил запуск по региону.'
-      : 'agy: аккаунт Google не прошёл проверку региона Antigravity. Подключите AI-прокси PurpleSchool в настройках — с ним вход в Google не нужен.';
+    return fail(
+      // С прокси вход ни при чём: предлагать его незачем.
+      proxy ? 'other' : 'auth',
+      proxy
+        ? 'agy: Antigravity отклонил запуск по региону.'
+        : 'agy: аккаунт Google не прошёл проверку региона Antigravity. Подключите AI-прокси PurpleSchool в настройках — с ним вход в Google не нужен.',
+    );
   if (/authentication required|auth_required|not logged in|not signed in|login required|reauth|-32000/.test(t))
-    return 'agy: нужен вход. Подключите AI-прокси PurpleSchool в настройках или выполните в терминале «agy» и войдите в аккаунт Google.';
+    return fail(
+      'auth',
+      'agy: нужен вход. Подключите AI-прокси PurpleSchool в настройках или выполните в терминале «agy» и войдите в аккаунт Google.',
+    );
   if (/unknown command "?acp|unknown subcommand/.test(t))
-    return 'agy: эта версия не поддерживает ACP. Обновите Antigravity CLI (agy update).';
-  if (/quota|rate.?limit|resource_exhausted|\b429\b/.test(t)) return 'agy: исчерпан лимит запросов к модели. Повторите позже.';
-  return explainError('agy', raw, proxy ? 'proxy' : 'login');
+    return fail('tool_missing', 'agy: эта версия не поддерживает ACP. Обновите Antigravity CLI (agy update).');
+  if (/quota|rate.?limit|resource_exhausted|\b429\b/.test(t))
+    return fail('rate_limit', 'agy: исчерпан лимит запросов к модели. Повторите позже.');
+  return explainFailure('agy', raw, proxy ? 'proxy' : 'login');
 }
 
 const STOP_ERRORS: Record<string, string> = {
@@ -669,11 +688,12 @@ export async function runAgy(o: AgyOptions): Promise<AgentResult> {
       text,
       usage,
       timedOut: true,
+      kind: res.idle ? 'agent_hung' : 'timeout',
       error: res.idle
         ? `agy: молчал ${Math.round((o.idleTimeoutMs ?? 0) / 60000)} мин — похоже, завис; остановлен`
         : `agy: превышен предельный таймаут ${Math.round(o.timeoutMs / 60000)} мин`,
     };
-  if (res.spawnError) return { ok: false, text: '', usage, error: `agy не запустился: ${res.spawnError}` };
+  if (res.spawnError) return { ok: false, text: '', usage, kind: 'tool_missing', error: `agy не запустился: ${res.spawnError}` };
   const raw = [agentError, protocolError, protocolError || !stopReason ? res.stderr.trim().slice(-1500) : ''].filter(Boolean).join('\n');
   if (agentError || protocolError || !stopReason) {
     if (res.stderr.trim()) out(c.coral(clip(res.stderr, 2000)) + '\n');
@@ -681,11 +701,14 @@ export async function runAgy(o: AgyOptions): Promise<AgentResult> {
       ok: false,
       text,
       usage,
-      error: raw ? agyError(raw, proxy, usedModel) : `agy: завершился без ответа (код выхода ${res.code ?? '—'})`,
+      ...(raw
+        ? agyFailure(raw, proxy, usedModel)
+        : { kind: 'agent_exit' as const, error: `agy: завершился без ответа (код выхода ${res.code ?? '—'})` }),
     };
   }
   if (stopReason === 'cancelled') return { ok: false, text, usage, stopped: true, error: 'Остановлено' };
-  if (STOP_ERRORS[stopReason]) return { ok: false, text, usage, error: `agy: ${STOP_ERRORS[stopReason]}` };
+  if (STOP_ERRORS[stopReason])
+    return { ok: false, text, usage, kind: stopReason === 'refusal' ? 'other' : 'agent_limit', error: `agy: ${STOP_ERRORS[stopReason]}` };
   return { ok: true, text, usage };
 }
 

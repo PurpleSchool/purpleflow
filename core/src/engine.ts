@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { c, emptyUsage } from './agents/common.js';
+import { failureOf } from './failure.js';
 import { gateMessage, waitGate } from './gates.js';
 import { Git } from './git.js';
 import { makeChangeId, makeTitle, runBranch } from './ids.js';
@@ -350,7 +351,7 @@ export async function launchQueued(k: Kernel, run: RunFile) {
     run.status = 'stopped';
     run.message = `Не удалось начать прогон: ${(e as Error).message}`;
     k.save(run);
-    k.emit({ type: 'run.finished', runId: run.id, status: 'stopped', message: run.message, reason: 'start_failed' });
+    k.emit({ type: 'run.finished', runId: run.id, status: 'stopped', message: run.message, reason: 'start_failed', kind: failureOf(e) });
     return;
   } finally {
     k.preparing.delete(run.id);
@@ -570,7 +571,7 @@ export async function drive(k: Kernel, run: RunFile) {
     } else if (e instanceof StopSignal || k.stopping.has(run.id)) {
       k.markStopped(run, 'Остановлено пользователем');
     } else {
-      k.fail(run, (e as Error).message || String(e));
+      k.fail(run, (e as Error).message || String(e), failureOf(e));
     }
   } finally {
     k.driving.delete(run.id);

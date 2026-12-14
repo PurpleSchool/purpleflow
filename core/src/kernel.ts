@@ -9,6 +9,7 @@ import { runOpencode } from './agents/opencode.js';
 import { runAgy } from './agents/agy.js';
 import { type AgentResult, addUsage, c, crlf, emptyUsage } from './agents/common.js';
 import { detectTools } from './env.js';
+import { FailureError } from './failure.js';
 import { run as runProc, setPidTracker } from './proc.js';
 import { Prompts } from './prompts.js';
 import { type BasePrep, type CoreOptions, type Listener, StopSignal, type Tools } from './runtime.js';
@@ -28,7 +29,7 @@ import type {
   StageAttempt,
   StageId,
 } from './types.js';
-import { AGENT_KINDS, enabledAgents, type AgentKind } from './types.js';
+import { AGENT_KINDS, enabledAgents, type AgentKind, type FailureKind } from './types.js';
 
 /** Операции движка, которые нужны стадиям и сервисам; связываются в Orchestrator, чтобы модули не зависели от движка. */
 export interface EngineHooks {
@@ -204,7 +205,7 @@ export class Kernel {
     run.totals = addUsage(run.totals, res.usage);
     this.save(run);
     if (res.stopped || this.stopping.has(run.id)) throw new StopSignal();
-    if (!res.ok) throw new Error(res.error ?? 'Агент завершился с ошибкой');
+    if (!res.ok) throw new FailureError(res.kind ?? 'other', res.error ?? 'Агент завершился с ошибкой');
   }
 
   checkStop(run: RunFile) {
@@ -221,16 +222,16 @@ export class Kernel {
     this.emit({ type: 'run.finished', runId: run.id, status: 'stopped', message, reason });
   }
 
-  fail(run: RunFile, reason: string) {
+  fail(run: RunFile, reason: string, kind: FailureKind = 'other') {
     const error = /^ENOSPC\b/.test(reason) ? 'Закончилось место на диске. Освободите место и нажмите «Продолжить».' : reason;
     const stage = run.next;
     for (const a of run.attempts)
-      if (a.status === 'running') Object.assign(a, { status: 'failed', endedAt: new Date().toISOString(), error });
+      if (a.status === 'running') Object.assign(a, { status: 'failed', endedAt: new Date().toISOString(), error, errorKind: kind });
     run.status = 'stopped';
     run.message = error;
     this.saveFinal(run);
     this.log(run, c.coral(`✗ ${error}`) + '\n');
-    this.emit({ type: 'stage.failed', runId: run.id, stage, error });
+    this.emit({ type: 'stage.failed', runId: run.id, stage, error, kind });
     this.emit({ type: 'run.finished', runId: run.id, status: 'stopped', message: error, reason: 'stage_failed' });
   }
 
@@ -283,7 +284,7 @@ export class Kernel {
     if (isMissing(found).length) found = await this.detect(true);
     const missing = isMissing(found);
     if (missing.length) {
-      throw new Error(`Не найдены: ${missing.join(', ')}. Укажите пути в настройках.`);
+      throw new FailureError('tool_missing', `Не найдены: ${missing.join(', ')}. Укажите пути в настройках.`);
     }
     return {
       git: found.git.path!,

@@ -1,5 +1,6 @@
 // Стадия «Ревью»: независимый ревьюер, перепроверка блокирующих замечаний, сводка изменений и карта плана.
 import { c } from '../agents/common.js';
+import { FailureError } from '../failure.js';
 import { isImageFile } from '../files.js';
 import { Git } from '../git.js';
 import { formatItem, originTag } from '../items.js';
@@ -292,7 +293,7 @@ export async function reviewPass(k: Kernel, run: RunFile, quiet = false): Promis
   const reply = parseReview(res.text);
   if (!reply) {
     if (quiet) k.log(run, buffered, false);
-    throw new Error(`Ревьюер вернул ответ не в формате JSON { blocking, notes }:\n${res.text.slice(0, 500)}`);
+    throw new FailureError('bad_answer', `Ревьюер вернул ответ не в формате JSON { blocking, notes }:\n${res.text.slice(0, 500)}`);
   }
   const seen = new Set<string>();
   const uniq = (items: ReviewItem[]) =>

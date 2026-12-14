@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { prependPath } from './env.js';
+import { FailureError } from './failure.js';
 import { run } from './proc.js';
 
 export interface ValidationIssue {
@@ -38,7 +39,7 @@ export class OpenSpec {
       group,
     });
     if (r.code !== 0 || !this.hasOpenSpec(dir)) {
-      throw new Error(`openspec init не удался: ${(r.stderr || r.stdout).trim().slice(-800)}`);
+      throw new FailureError('workspace', `openspec init не удался: ${(r.stderr || r.stdout).trim().slice(-800)}`);
     }
   }
 
@@ -74,7 +75,7 @@ export class OpenSpec {
   /** `openspec archive <id> -y`; возвращает новую папку изменения внутри archive/. */
   async archive(dir: string, id: string, group: string): Promise<string> {
     const r = await run(this.bin, ['archive', id, '-y', '--json'], { cwd: dir, env: this.env, timeoutMs: 120_000, group });
-    if (r.code !== 0) throw new Error(`openspec archive: ${(r.stderr || r.stdout).trim().slice(-1500)}`);
+    if (r.code !== 0) throw new FailureError('workspace', `openspec archive: ${(r.stderr || r.stdout).trim().slice(-1500)}`);
     try {
       const json = JSON.parse(r.stdout.slice(r.stdout.indexOf('{')));
       if (json.archive?.path) return json.archive.path as string;
@@ -87,7 +88,7 @@ export class OpenSpec {
       .filter((n) => n.endsWith(`-${id}`))
       .sort()
       .pop();
-    if (!found) throw new Error('openspec archive завершился, но папка архива не найдена');
+    if (!found) throw new FailureError('workspace', 'openspec archive завершился, но папка архива не найдена');
     return path.join(archiveRoot, found);
   }
 

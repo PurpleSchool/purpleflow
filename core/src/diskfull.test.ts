@@ -5,6 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { Kernel } from './kernel.js';
 import type { CoreEvent, CoreSettings, RunFile } from './types.js';
+import { failureOf } from './failure.js';
 import { emptyUsage } from './agents/common.js';
 
 function setup() {
@@ -35,13 +36,14 @@ const updated = (events: CoreEvent[]) => events.find((e) => e.type === 'run.upda
 test('диск заполнен: ошибка стадии всё равно доходит до окна', () => {
   const { dir, k, events, run } = setup();
   try {
-    k.fail(run, 'ENOSPC: no space left on device, write');
+    const full = new Error('ENOSPC: no space left on device, write');
+    k.fail(run, full.message, failureOf(full));
     const u = updated(events);
     assert.ok(u?.type === 'run.updated');
     assert.equal(u.run.status, 'stopped');
     assert.match(u.run.message ?? '', /место на диске/);
     assert.equal(u.run.attempts[0].status, 'failed');
-    assert.ok(events.some((e) => e.type === 'stage.failed'));
+    assert.ok(events.some((e) => e.type === 'stage.failed' && e.kind === 'disk'));
     assert.ok(events.some((e) => e.type === 'run.finished' && e.status === 'stopped'));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

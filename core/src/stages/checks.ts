@@ -1,5 +1,6 @@
 // Стадии «Проверки» и «Базовые проверки»: линтер и тесты, сравнение с исходным кодом, фоновый эталон.
 import { c } from '../agents/common.js';
+import { FailureError, failureOf } from '../failure.js';
 import { Git } from '../git.js';
 import type { Kernel } from '../kernel.js';
 import { MODE_LIMIT, QUICK_REVIEW_LINES, TEST_FILE } from '../modes.js';
@@ -229,7 +230,8 @@ export async function probeTests(k: Kernel, run: RunFile, check: CheckResult, be
   } finally {
     // Не вернулось — baseProbeStash остаётся: «Продолжить» не пойдёт дальше на коде без изменений прогона.
     await git.restoreStash(run.worktreePath, stash).catch((e) => {
-      throw new Error(
+      throw new FailureError(
+        'workspace',
         `Не удалось вернуть изменения прогона после проверки на исходном коде. Они в git stash (${stash.slice(0, 8)}): ${(e as Error).message}`,
         { cause: e },
       );
@@ -351,7 +353,7 @@ export function startBaseChecks(k: Kernel, run: RunFile, phase: 'clarify' | 'pla
           k.log(run, c.sky(`$ ${setup}`) + '\n');
           const r = await k.shell(run, setup, s.testTimeoutMin);
           k.checkStop(run);
-          if (r.code !== 0) throw new Error(setupError(setup, r));
+          if (r.code !== 0) throw new FailureError('setup', setupError(setup, r));
           prepared = true;
         }
         prep.result = { at: new Date().toISOString(), checks: await runBase(k, run, need), prepared };
@@ -362,6 +364,7 @@ export function startBaseChecks(k: Kernel, run: RunFile, phase: 'clarify' | 'pla
           checks: [],
           prepared,
           error: stopped ? undefined : (e as Error).message || String(e),
+          errorKind: stopped ? undefined : failureOf(e),
           stopped,
         };
       }
@@ -397,7 +400,7 @@ function applyBase(k: Kernel, run: RunFile, prep: BasePrep) {
     Object.assign(
       a,
       res.error
-        ? { status: 'failed', endedAt: res.at, error: res.error }
+        ? { status: 'failed', endedAt: res.at, error: res.error, errorKind: res.errorKind }
         : {
             status: 'done',
             endedAt: res.at,
@@ -435,7 +438,7 @@ export async function settleBaseChecks(k: Kernel, run: RunFile, opts: { setupOpt
     applyBase(k, run, prep);
     k.basePrep.delete(run.id);
     error = prep.result?.error;
-    if (error && !opts.setupOptional) throw new Error(error);
+    if (error && !opts.setupOptional) throw new FailureError(prep.result?.errorKind ?? 'other', error);
   }
   if (run.mode !== 'refactor') {
     for (const a of run.attempts)
@@ -475,7 +478,7 @@ async function runSetup(k: Kernel, run: RunFile) {
   k.log(run, c.sky(`$ ${run.setupCommand}`) + '\n');
   const r = await k.shell(run, run.setupCommand, k.opts.getSettings().testTimeoutMin);
   k.checkStop(run);
-  if (r.code !== 0) throw new Error(setupError(run.setupCommand, r));
+  if (r.code !== 0) throw new FailureError('setup', setupError(run.setupCommand, r));
   run.prepared = true;
   k.save(run);
 }

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { c, crlf } from '../agents/common.js';
 import { prependPath } from '../env.js';
+import { FailureError } from '../failure.js';
 import { isInside } from '../files.js';
 import { Git } from '../git.js';
 import { formatItem } from '../items.js';
@@ -78,7 +79,8 @@ export async function stageVisual(k: Kernel, run: RunFile) {
     const ready = await waitForUrl(url, 120_000, () => exited !== undefined || k.stopping.has(run.id));
     k.checkStop(run);
     if (!ready) {
-      throw new Error(
+      throw new FailureError(
+        'app_start',
         exited !== undefined
           ? `Приложение завершилось с кодом ${exited}, не открыв ${url}. Проверьте команду запуска в командах проекта.`
           : `За 2 минуты приложение не ответило на ${url}. Проверьте команду запуска и адрес ({port} подставляется автоматически).`,
@@ -144,7 +146,7 @@ export async function stageVisual(k: Kernel, run: RunFile) {
     k.afterAgent(run, attempt, res);
 
     const parsed = parseReview(res.text);
-    if (!parsed) throw new Error(`Визуальная проверка вернула ответ не в формате JSON:\n${res.text.slice(0, 400)}`);
+    if (!parsed) throw new FailureError('bad_answer', `Визуальная проверка вернула ответ не в формате JSON:\n${res.text.slice(0, 400)}`);
     const shotsRaw = parseShots(res.text);
     const shots = shotsRaw
       .map((x) => ({ file: path.isAbsolute(x.file) ? x.file : path.join(dir, x.file), caption: x.caption }))

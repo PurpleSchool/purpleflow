@@ -1,6 +1,7 @@
 // Состояние прогона (run.json): стадии, попытки, проверки, ревью, вмешательства человека.
 
 import type { AgentKind, Efforts, Models, Role } from './settings.js';
+import type { FailureKind } from './failure.js';
 import type { ForgeKind, PrFollowupItem } from './pr.js';
 
 export type StageId =
@@ -73,6 +74,8 @@ export interface StageAttempt {
   /** Итоговый ответ агента (Markdown) — показывается отдельно от лога. */
   output?: string;
   error?: string;
+  /** Причина сбоя; нет — попытка до версии, где её стали записывать. */
+  errorKind?: FailureKind;
   tokens?: TokenUsage;
   model?: string;
 }

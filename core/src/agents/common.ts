@@ -1,4 +1,4 @@
-import type { ChatMcpServer, ChatQuestion, ChatTodo, ChatUiSurface, PermissionState, TokenUsage } from '../types.js';
+import type { ChatMcpServer, ChatQuestion, ChatTodo, ChatUiSurface, FailureKind, PermissionState, TokenUsage } from '../types.js';
 
 /** MCP-инструмент: сервер и имя. */
 export interface McpTool {
@@ -122,6 +122,8 @@ export interface AgentResult {
   text: string;
   usage: TokenUsage;
   error?: string;
+  /** Причина ошибки — категория для статистики и подсказок. */
+  kind?: FailureKind;
   stopped?: boolean;
   /** Остановлен по таймауту (завис или работал слишком долго). */
   timedOut?: boolean;
@@ -167,32 +169,49 @@ export function cleanEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return e;
 }
 
+/** Сбой агента: сообщение человеку и причина. */
+export interface Failure {
+  kind: FailureKind;
+  error: string;
+}
+const failure = (kind: FailureKind, error: string): Failure => ({ kind, error });
+
 /** Понятное сообщение для типовых сбоев агента. */
-export function explainError(agent: string, raw: string, auth: 'proxy' | 'login' | 'env' = 'proxy'): string {
+export const explainError = (agent: string, raw: string, auth: 'proxy' | 'login' | 'env' = 'proxy'): string =>
+  explainFailure(agent, raw, auth).error;
+
+/** То же с причиной: её определяет та же ветка, что выбрала сообщение. */
+export function explainFailure(agent: string, raw: string, auth: 'proxy' | 'login' | 'env' = 'proxy'): Failure {
   // Пробный баланс PurpleSchool: прокси объясняет сам, какая модель доступна и где оформить подписку.
   const trial = /Модель «[^»]+» недоступна на пробном балансе[^"\n]*/.exec(raw);
-  if (trial) return `${agent}: ${trial[0].replace(/\\n/g, ' ').trim()}`;
+  if (trial) return failure('trial', `${agent}: ${trial[0].replace(/\\n/g, ' ').trim()}`);
   const t = raw.toLowerCase();
   if (
     /invalid api key|invalid x-api-key|authentication_error|unauthorized|\b401\b|not logged in|please run \/login|login required/.test(t)
   ) {
     if (auth === 'env')
-      return `${agent}: ключ из окружения (ANTHROPIC_API_KEY или ANTHROPIC_AUTH_TOKEN, адрес — ANTHROPIC_BASE_URL) не подошёл. Проверьте их в файле шелла или в настройках, во вкладке «Модели», выключите «Ключ Claude из окружения».`;
+      return failure(
+        'auth',
+        `${agent}: ключ из окружения (ANTHROPIC_API_KEY или ANTHROPIC_AUTH_TOKEN, адрес — ANTHROPIC_BASE_URL) не подошёл. Проверьте их в файле шелла или в настройках, во вкладке «Модели», выключите «Ключ Claude из окружения».`,
+      );
     if (auth === 'login')
-      return `${agent}: агент не авторизован. Выполните в терминале «${agent}» и войдите в аккаунт, либо войдите в аккаунт PurpleSchool в настройках.`;
-    return `${agent}: прокси PurpleSchool отклонил ключ. Выберите действующий ключ в настройках, во вкладке «Аккаунт».`;
+      return failure(
+        'auth',
+        `${agent}: агент не авторизован. Выполните в терминале «${agent}» и войдите в аккаунт, либо войдите в аккаунт PurpleSchool в настройках.`,
+      );
+    return failure('auth', `${agent}: прокси PurpleSchool отклонил ключ. Выберите действующий ключ в настройках, во вкладке «Аккаунт».`);
   }
   if (/credit balance|insufficient|quota|billing|payment required|\b402\b|out of (tokens|credits)/.test(t)) {
-    return `${agent}: закончились токены или кредиты на балансе PurpleSchool.`;
+    return failure('balance', `${agent}: закончились токены или кредиты на балансе PurpleSchool.`);
   }
   if (/rate.?limit|\b429\b|overloaded|\b529\b/.test(t)) {
-    return `${agent}: превышен лимит запросов или модель перегружена. Повторите позже.`;
+    return failure('rate_limit', `${agent}: превышен лимит запросов или модель перегружена. Повторите позже.`);
   }
   if (/model.*(not found|does not exist|not available|unsupported)|unknown model|invalid model/.test(t)) {
-    return `${agent}: модель недоступна. Проверьте имя модели для роли в настройках.`;
+    return failure('model', `${agent}: модель недоступна. Проверьте имя модели для роли в настройках.`);
   }
   if (/enotfound|econnrefused|etimedout|network|fetch failed|connection error|getaddrinfo/.test(t)) {
-    return `${agent}: нет соединения с прокси PurpleSchool. Проверьте сеть.`;
+    return failure('network', `${agent}: нет соединения с прокси PurpleSchool. Проверьте сеть.`);
   }
   // Длинные строки без пробелов — base64 картинок и прочий бинарный мусор, причину они не объясняют.
   const line = raw
@@ -202,7 +221,14 @@ export function explainError(agent: string, raw: string, auth: 'proxy' | 'login'
     .slice(-3)
     .join(' ')
     .slice(0, 400);
-  return `${agent}: ${line || 'завершился с ошибкой без сообщения'}`;
+  const kind = /timed? ?out/.test(t)
+    ? 'timeout'
+    : /prompt is too long|context (length|window)|maximum context/.test(t)
+      ? 'agent_limit'
+      : !line || /^код выхода \S+$/.test(line)
+        ? 'agent_exit'
+        : 'other';
+  return failure(kind, `${agent}: ${line || 'завершился с ошибкой без сообщения'}`);
 }
 
 /** Без ANSI-последовательностей — вывод инструментов для чата. */

@@ -2,6 +2,7 @@
 // Кнопка ведёт на тарифы с меткой места (plansUrl) или в настройки; показ и нажатие уходят в статистику.
 import { useEffect, useState } from 'react';
 import { CreditCard, KeyRound, Sparkles, Wallet, X } from 'lucide-react';
+import type { FailureKind } from '@purpleflow/core';
 import type { CtaPlace } from '../../../shared/usage-events';
 import { balanceAlert, ctaForError, plansUrl } from '../lib/billing';
 import { useStore } from '../lib/store';
@@ -35,12 +36,15 @@ const COPY = {
  */
 export function BillingCard({
   error,
+  kind,
   place,
   dedupe,
   compact,
   retry = 'Затем повторите сообщение — агент продолжит с того же места.',
 }: {
   error?: string;
+  /** Причина из ядра; нет — старая запись, причина по тексту. */
+  kind?: FailureKind;
   place: CtaPlace;
   dedupe: string;
   compact?: boolean;
@@ -48,7 +52,7 @@ export function BillingCard({
   retry?: string;
 }) {
   const { go } = useStore();
-  const reason = ctaForError(error);
+  const reason = ctaForError(error, kind);
   useEffect(() => {
     if (reason) trackCta('shown', place, reason, dedupe);
   }, [reason, place, dedupe]);

@@ -38,6 +38,7 @@ import {
 import { addMcpRoute, mcpSigned } from './design';
 import { applyBatch, importFiles, liveDoc, resolveRef } from './canvas';
 import { briefHelp, briefTool } from './mcpBrief';
+import { recordAgentTool } from './usage-events';
 import { KIT_DIR, ensureKit, kitGuide } from './proto';
 
 type Json = Record<string, unknown>;
@@ -628,9 +629,9 @@ export function registerCanvasMcp(): void {
           return reply({});
         case 'tools/list':
           return reply({ tools: ctx.brief ? CANVAS_TOOLS.map(briefTool) : CANVAS_TOOLS });
-        case 'tools/call':
+        case 'tools/call': {
+          const name = String(m.params?.name ?? '');
           try {
-            const name = String(m.params?.name ?? '');
             const args = (m.params?.arguments as Json) ?? {};
             const help = ctx.brief
               ? briefHelp(
@@ -638,10 +639,16 @@ export function registerCanvasMcp(): void {
                   args,
                 )
               : null;
-            return reply(help ? text(help) : call(ctx, name, args));
+            // Справка по инструменту — ещё не его вызов.
+            if (help) return reply(text(help));
+            const res = call(ctx, name, args);
+            recordAgentTool(ctx.session, name, (res as { isError?: boolean }).isError !== true);
+            return reply(res);
           } catch (e) {
+            recordAgentTool(ctx.session, name, false);
             return reply(text(e instanceof Error ? e.message : String(e), true));
           }
+        }
         default:
           return m.method.startsWith('notifications/')
             ? null

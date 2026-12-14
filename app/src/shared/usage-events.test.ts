@@ -1,12 +1,19 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { test } from 'node:test';
 import type { ChatFile, CoreCommand, CoreEvent, RunFile } from '@purpleflow/core';
+import type { CanvasOp } from './canvas';
 import { codexNeeds, presetOf } from './presets';
 import {
+  AGENT_TOOLS,
   ChatUsageTracker,
+  FeatureTracker,
   UsageQueue,
   downgradeUsage,
   failureKind,
+  featureOfCall,
+  featuresOfOps,
   usageFromChatCall,
   usageFromProxyToggle,
   usageFromSignIn,
@@ -83,9 +90,9 @@ test('события ядра сводятся к разрешённым пол�
   assert.deepEqual(usageFromCoreEvent(tests), { name: 'tests_finished', props: { runId: RID, passed: false, durationMs: 13 } });
   const review = { type: 'review.result', runId: RID, result: { blocking: [{}], notes: [] } } as unknown as CoreEvent;
   assert.deepEqual(usageFromCoreEvent(review), { name: 'review_finished', props: { runId: RID, hasBlocking: true } });
-  assert.deepEqual(usageFromCoreEvent({ type: 'stage.failed', runId: RID, stage: 'plan', error: 'секрет' }), {
+  assert.deepEqual(usageFromCoreEvent({ type: 'stage.failed', runId: RID, stage: 'plan', error: 'секрет', kind: 'setup' }), {
     name: 'stage_failed',
-    props: { runId: RID, stage: 'plan', kind: 'other' },
+    props: { runId: RID, stage: 'plan', kind: 'setup' },
   });
   assert.deepEqual(
     usageFromCoreEvent({
@@ -170,17 +177,17 @@ test('сбой сети оставляет события, отказ серве
 
 test('отказ сервера: пачка уходит урезанной до старого белого списка, неизвестное старому серверу — не уходит', () => {
   const at = '2026-11-30T10:00:00.000Z';
-  const waiting = {
-    name: 'gate_waiting',
+  const turn = {
+    name: 'chat_turn_finished',
     occurredAt: at,
-    props: { runId: RID, gate: 'limit', cause: 'attempts', trigger: 'checks', autopilot: true },
+    props: { chatId: 'c', surface: 'canvas', status: 'error', kind: 'agent_hung' },
   };
-  assert.deepEqual(downgradeUsage(waiting), { ...waiting, props: { runId: RID, gate: 'limit', cause: 'attempts' } });
-  const agy = { name: 'run_started', occurredAt: at, props: { runId: RID, mode: 'review', agent: 'agy', proxy: true } };
-  assert.deepEqual(downgradeUsage(agy)?.props, { runId: RID, proxy: true });
+  assert.deepEqual(downgradeUsage(turn), { ...turn, props: { chatId: 'c', status: 'error' } });
+  const stopped = { name: 'run_finished', occurredAt: at, props: { runId: RID, status: 'stopped', kind: 'disk' } };
+  assert.deepEqual(downgradeUsage(stopped)?.props, { runId: RID, status: 'stopped' });
   const plain = { name: 'tests_finished', occurredAt: at, props: { runId: RID, passed: true } };
   assert.equal(downgradeUsage(plain), plain);
-  assert.equal(downgradeUsage({ name: 'gate_left', occurredAt: at, props: { via: 'stop' } }), null);
+  assert.equal(downgradeUsage({ name: 'feature_used', occurredAt: at, props: { feature: 'terminal' } }), null);
 });
 
 test('одно плохое событие не топит пачку: сначала урезанная пачка, затем деление пополам', async () => {
@@ -256,8 +263,26 @@ test('причина сбоя — категория, текст ошибки н
   assert.equal(failureKind('Command timed out after 600000ms'), 'timeout');
   assert.equal(failureKind('claude: TypeError: cannot read /Users/anna/secret'), 'other');
   assert.equal(failureKind(undefined), 'other');
-  const e = usageFromCoreEvent({ type: 'stage.failed', runId: RID, stage: 'implement', error: 'API Error: 402 /Users/anna' });
-  assert.deepEqual(e, { name: 'stage_failed', props: { runId: RID, stage: 'implement', kind: 'balance' } });
+  // Причину называет ядро: «billing» в выводе команды — не про баланс.
+  const e = usageFromCoreEvent({
+    type: 'stage.failed',
+    runId: RID,
+    stage: 'implement',
+    error: 'Команда подготовки упала: src/billing.ts /Users/anna',
+    kind: 'setup',
+  });
+  assert.deepEqual(e, { name: 'stage_failed', props: { runId: RID, stage: 'implement', kind: 'setup' } });
+  assert.deepEqual(
+    usageFromCoreEvent({
+      type: 'run.finished',
+      runId: RID,
+      status: 'stopped',
+      reason: 'start_failed',
+      message: 'секрет',
+      kind: 'workspace',
+    }),
+    { name: 'run_finished', props: { runId: RID, status: 'stopped', reason: 'start_failed', kind: 'workspace' } },
+  );
 });
 
 const CID = 'chat-mfx2k1a0-3fa9c1';
@@ -372,16 +397,78 @@ test('действия в чате: коммит, PR, задача, новый �
   });
   assert.deepEqual(usageFromChatCall('chatToTask', [CID]), { name: 'chat_to_task', props: { chatId: CID } });
   assert.deepEqual(usageFromChatCall('newDesignFile', ['/Users/anna/landing.pen']), { name: 'design_file_created' });
+  assert.deepEqual(usageFromChatCall('newCanvasFile', ['/Users/anna/plan.canvas']), { name: 'canvas_file_created' });
   assert.equal(usageFromChatCall('sendChat', [CID, 'секрет']), null);
   assert.equal(usageFromChatCall('chatCommit', ['/Users/anna', {}]), null);
 });
 
-test('старый сервер: новые события чата отбрасываются, kind у stage_failed срезается', () => {
-  assert.equal(downgradeUsage({ ...event('chat_turn_started'), props: { chatId: CID } }), null);
-  assert.deepEqual(downgradeUsage({ ...event('stage_failed'), props: { runId: RID, stage: 'plan', kind: 'auth' } })?.props, {
-    runId: RID,
-    stage: 'plan',
+test('сервер до новых метрик: незнакомые события отбрасываются, новые причины и «Доска» срезаются', () => {
+  assert.equal(downgradeUsage({ ...event('agent_tool_used'), props: { tool: 'canvas_add' } }), null);
+  assert.equal(downgradeUsage({ ...event('feature_used'), props: { feature: 'dictation' } }), null);
+  const known = { ...event('stage_failed'), props: { runId: RID, stage: 'plan', kind: 'auth' } };
+  assert.equal(downgradeUsage(known), known);
+  assert.deepEqual(downgradeUsage({ ...known, props: { runId: RID, stage: 'plan', kind: 'setup' } })?.props, { runId: RID, stage: 'plan' });
+  assert.deepEqual(downgradeUsage({ ...event('chat_turn_started'), props: { chatId: CID, surface: 'canvas' } })?.props, { chatId: CID });
+});
+
+test('инструменты агента: одно событие на инструмент за ход, чужие имена не уходят', () => {
+  const t = new ChatUsageTracker();
+  const c = chat({ canvas: { file: '/Users/anna/plan.canvas' } as ChatFile['canvas'], messages: [msg('user')] as ChatFile['messages'] });
+  assert.equal(t.update(upd(c, true), () => true)[0].props?.surface, 'canvas');
+  t.tool(CID, 'canvas_add', true);
+  t.tool(CID, 'canvas_add', false);
+  t.tool(CID, 'canvas_get', true);
+  t.tool(CID, 'company_secret_tool', true);
+  t.tool('не-чат', 'canvas_add', true);
+  const done = chat({
+    canvas: c.canvas,
+    messages: [msg('user'), msg('assistant', { error: 'x: billing', errorKind: 'agent_hung' })] as ChatFile['messages'],
   });
+  const common = { chatId: CID, surface: 'canvas', agent: 'claude' };
+  assert.deepEqual(
+    t.update(upd(done, false), () => true),
+    [
+      { name: 'chat_turn_finished', props: { chatId: CID, surface: 'canvas', status: 'error', kind: 'agent_hung' } },
+      { name: 'agent_tool_used', props: { ...common, tool: 'canvas_add', calls: 2, errors: 1 } },
+      { name: 'agent_tool_used', props: { ...common, tool: 'canvas_get', calls: 1, errors: 0 } },
+    ],
+  );
+  t.update(upd(c, true), () => true);
+  assert.equal(t.update(upd(done, false), () => true).length, 1, 'вызовы прошлого хода не повторяются');
+});
+
+test('каждый инструмент PurpleFlow есть в списке статистики', () => {
+  const root = path.join(import.meta.dirname, '../../..');
+  const files = ['app/src/main/canvasMcp.ts', 'app/src/main/design.ts', 'core/src/services/appmcp.ts', 'core/src/services/uimcp.ts'];
+  const names = files.flatMap((f) =>
+    [...fs.readFileSync(path.join(root, f), 'utf8').matchAll(/name: '((?:canvas|design|app|ui)_[a-z_]+)'/g)].map((m) => m[1]),
+  );
+  assert.deepEqual([...new Set(names)].sort(), [...AGENT_TOOLS].sort());
+});
+
+test('возможности: раз в день, по виду ноды — без текста и путей', () => {
+  const t = new FeatureTracker();
+  const day = new Date('2026-12-14T10:00:00');
+  assert.deepEqual(t.use('dictation', day), { name: 'feature_used', props: { feature: 'dictation' } });
+  assert.equal(t.use('dictation', day), null);
+  assert.ok(t.use('terminal', day));
+  assert.ok(t.use('dictation', new Date('2026-12-15T10:00:00')));
+
+  const node = (o: object) => ({ op: 'add', node: { id: 'n', x: 0, y: 0, width: 1, height: 1, ...o } }) as unknown as CanvasOp;
+  assert.deepEqual(
+    featuresOfOps([
+      node({ type: 'text', text: 'секрет' }),
+      node({ type: 'text', text: 'ещё' }),
+      node({ type: 'text', text: '', pf: { task: true } }),
+      node({ type: 'file', file: '/Users/anna/план.md' }),
+      node({ type: 'file', file: 'a.png' }),
+      { op: 'remove', id: 'n' } as unknown as CanvasOp,
+    ]),
+    ['canvas_note', 'canvas_task', 'canvas_document', 'canvas_media'],
+  );
+  assert.equal(featureOfCall('improvePrompt'), 'improve_prompt');
+  assert.equal(featureOfCall('sendChat'), null);
+  assert.equal(featureOfCall('constructor'), null);
 });
 
 test('прокси PurpleSchool: событие только на смену; вход — способ и после ли первой настройки', () => {
@@ -389,5 +476,5 @@ test('прокси PurpleSchool: событие только на смену; в
   assert.deepEqual(usageFromProxyToggle(true, false), { name: 'proxy_toggled', props: { enabled: false } });
   assert.deepEqual(usageFromProxyToggle(false, true), { name: 'proxy_toggled', props: { enabled: true } });
   assert.deepEqual(usageFromSignIn('register', false), { name: 'account_signed_in', props: { via: 'register', onboarded: false } });
-  assert.equal(downgradeUsage({ ...event('run_merged'), props: { runId: RID, via: 'pr' } }), null, 'старый сервер не знает — отбрасываем');
+  assert.equal(downgradeUsage({ ...event('run_vanished'), props: { runId: RID } }), null, 'сервер не знает — отбрасываем');
 });

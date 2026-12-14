@@ -2,13 +2,16 @@ import { app } from 'electron';
 import type { CoreCommand, CoreEvent, RunFile } from '@purpleflow/core';
 import {
   ChatUsageTracker,
+  FeatureTracker,
   UsageQueue,
+  featureOfCall,
   usageFromChatCall,
   usageFromCta,
   usageFromCommand,
   usageFromCoreEvent,
   usageFromRunStart,
   usageFromSetup,
+  type Feature,
   type UsageEvent,
   type UsageSendResult,
 } from '../shared/usage-events';
@@ -56,11 +59,25 @@ export const recordSetup = (step: unknown, reason?: unknown) => record(usageFrom
 export const recordCta = (action: unknown, place: unknown, reason: unknown) => record(usageFromCta(action, place, reason));
 /** Готовое событие из shared/usage-events (вход, прокси, стартовый бонус). */
 export const recordDraft = (draft: Omit<UsageEvent, 'occurredAt'> | null) => record(draft);
-export const recordChatCall = (method: string, args: readonly unknown[]) => record(usageFromChatCall(method, args));
+export function recordChatCall(method: string, args: readonly unknown[]) {
+  record(usageFromChatCall(method, args));
+  const feature = featureOfCall(method);
+  if (feature) recordFeature(feature);
+}
+
+const features = new FeatureTracker();
+/** Человек воспользовался возможностью. Выключенная статистика не отмечает день: включат — увидим сразу. */
+export function recordFeature(...used: Feature[]) {
+  if (!usageRecording()) return;
+  for (const f of used) record(features.use(f));
+}
 
 const chats = new ChatUsageTracker();
-/** Ходы чата и «Дизайна»; proxy спрашивается только на старте хода. Трекер помнит занятость, даже когда статистика выключена. */
+/** Агент чата вызвал инструмент PurpleFlow; название проверяет трекер. */
+export const recordAgentTool = (chatId: string, tool: string, ok: boolean) => chats.tool(chatId, tool, ok);
+/** Ходы чата, «Дизайна» и «Доски»; proxy спрашивается только на старте хода. Трекер помнит занятость, даже когда статистика выключена. */
 export function recordChatEvent(e: CoreEvent, proxy: () => boolean) {
+  if (e.type === 'agent.tool') return recordAgentTool(e.chatId, e.tool, e.ok);
   for (const draft of chats.update(e, proxy)) record(draft);
 }
 

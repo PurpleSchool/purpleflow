@@ -1278,7 +1278,9 @@ function CanvasEditor({ chatId }: { chatId: string }) {
                 <span>{bubbleText(bubble)}</span>
               </div>
               <div className="design-bubble-actions">
-                {bubble.error && !bubble.stopped && <BillingCard compact error={bubble.error} place="design_bubble" dedupe={bubble.id} />}
+                {bubble.error && !bubble.stopped && (
+                  <BillingCard compact error={bubble.error} kind={bubble.errorKind} place="design_bubble" dedupe={bubble.id} />
+                )}
                 <button type="button" onClick={() => setSide('chat')}>
                   Открыть чат
                 </button>

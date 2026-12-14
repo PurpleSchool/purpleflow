@@ -11,15 +11,17 @@ import {
   crlf,
   defined,
   emptyUsage,
-  explainError,
+  explainFailure,
   plainOutput,
   type AgentResult,
   type AgentRunOptions,
   type AgentStep,
   MEDIA_KEY_ENV,
   MEDIA_MCP_NAME,
+  type Failure,
 } from './common.js';
 import { questionsOf, todosOf, toolName, toolView } from './tools.js';
+import type { FailureKind } from '../types.js';
 
 /**
  * claude -p (stdin) --output-format stream-json --verbose.
@@ -484,6 +486,7 @@ async function runClaudeWith(
   let usage = emptyUsage();
   let finalText = '';
   let resultError: string | undefined;
+  let resultKind: FailureKind | undefined;
   let gotResult = false;
   /** Следующий кусок текста начинает новый текстовый блок. */
   let freshText = false;
@@ -597,6 +600,8 @@ async function runClaudeWith(
           });
         if (ev.is_error || (typeof ev.subtype === 'string' && ev.subtype !== 'success')) {
           const sub = String(ev.subtype ?? '');
+          // Предел ходов и бюджета claude называет сам; в тексте рядом может быть что угодно.
+          if (sub === 'error_max_turns' || sub === 'error_max_budget_usd') resultKind = 'agent_limit';
           resultError = String(
             (typeof ev.result === 'string' && ev.result.trim() ? ev.result : undefined) ?? RESULT_ERRORS[sub] ?? (sub || 'ошибка'),
           );
@@ -612,21 +617,25 @@ async function runClaudeWith(
       text: finalText,
       usage,
       timedOut: true,
+      kind: r.idle ? 'agent_hung' : 'timeout',
       error: r.idle
         ? `claude: молчал ${Math.round((o.idleTimeoutMs ?? 0) / 60000)} мин — похоже, завис; остановлен`
         : `claude: превышен предельный таймаут ${Math.round(o.timeoutMs / 60000)} мин`,
     };
-  if (r.spawnError) return { ok: false, text: '', usage, error: `claude не запустился: ${r.spawnError}` };
+  if (r.spawnError) return { ok: false, text: '', usage, kind: 'tool_missing', error: `claude не запустился: ${r.spawnError}` };
   if (resultError || r.code !== 0 || !gotResult) {
     // Хвост stdout — это JSON-события; в них бывают картинки в base64 (ответ Read на скриншот), они не должны вытеснять причину.
     const tail = gotResult ? '' : readableTail(r.stdout);
     const raw = [resultError, r.stderr.trim(), tail].filter(Boolean).join('\n');
     if (r.stderr.trim()) out(c.coral(clip(r.stderr, 2000)) + '\n');
     const auth = claudeAuthOf(o);
-    const why = raw
-      ? explainError('claude', raw, auth)
-      : `claude: завершился без ответа (код выхода ${r.code ?? '—'}${r.signal ? `, сигнал ${r.signal}` : ''})`;
-    return { ok: false, text: finalText, usage, error: why };
+    const why: Failure = raw
+      ? explainFailure('claude', raw, auth)
+      : {
+          kind: 'agent_exit',
+          error: `claude: завершился без ответа (код выхода ${r.code ?? '—'}${r.signal ? `, сигнал ${r.signal}` : ''})`,
+        };
+    return { ok: false, text: finalText, usage, ...why, ...(resultKind ? { kind: resultKind } : {}) };
   }
   return { ok: true, text: finalText, usage };
 }

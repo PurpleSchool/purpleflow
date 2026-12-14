@@ -1,5 +1,6 @@
 // Чат: обычный разговор с агентом вне конвейера.
 
+import type { FailureKind } from './failure.js';
 import type { AgentKind } from './settings.js';
 import type { TokenUsage } from './run.js';
 import type { ChatUiSurface } from './chatui.js';
@@ -149,6 +150,8 @@ export interface ChatMessage {
   /** Сообщение человека отправлено, пока агент отвечал: уйдёт агенту следующим ходом. */
   queued?: boolean;
   error?: string;
+  /** Причина ошибки; нет — ответ до версии, где её стали записывать. */
+  errorKind?: FailureKind;
   stopped?: boolean;
   /** Файлы проекта, изменённые за этот ход (только для чата с правками в git-репозитории). */
   changedFiles?: string[];

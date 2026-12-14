@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { FailureError } from './failure.js';
 import { exec, run } from './proc.js';
 
 /** Последние строки вывода git — суть ошибки без простыни. */
@@ -268,7 +269,8 @@ export class Git {
       .split('\n')
       .map((x) => x.trim())
       .filter(Boolean);
-    if (!conflicts.length) throw new Error(`git merge ${ref} не прошёл: ${(r.stderr || r.stdout).trim().split('\n').slice(-3).join(' ')}`);
+    if (!conflicts.length)
+      throw new FailureError('workspace', `git merge ${ref} не прошёл: ${(r.stderr || r.stdout).trim().split('\n').slice(-3).join(' ')}`);
     return { conflicts, changed: true };
   }
 
@@ -738,7 +740,7 @@ export class Git {
         timeoutMs: 180_000,
         input: message,
       });
-      if (r.code !== 0) throw new Error(`Коммит не прошёл: ${tail(r.stderr || r.stdout)}`);
+      if (r.code !== 0) throw new FailureError('workspace', `Коммит не прошёл: ${tail(r.stderr || r.stdout)}`);
       return (await this.git(repo, ['rev-parse', '--short', 'HEAD'])).trim();
     });
   }
@@ -1344,7 +1346,10 @@ export class Git {
     if (at) {
       const dirty = (await this.git(at, ['status', '--porcelain', '--untracked-files=no'])).trim();
       if (dirty) {
-        throw new Error(`В ${at} есть незакоммиченные изменения в ветке ${target}. Закоммитьте или спрячьте их (git stash) и повторите.`);
+        throw new FailureError(
+          'workspace',
+          `В ${at} есть незакоммиченные изменения в ветке ${target}. Закоммитьте или спрячьте их (git stash) и повторите.`,
+        );
       }
     } else {
       dir = path.join(tmpDir, `merge-${Date.now()}`);
@@ -1361,7 +1366,8 @@ export class Git {
       if (r.code !== 0) {
         const conflicts = (await run(this.bin, ['diff', '--name-only', '--diff-filter=U'], { cwd: dir!, env: this.env })).stdout.trim();
         await run(this.bin, ['merge', '--abort'], { cwd: dir!, env: this.env });
-        throw new Error(
+        throw new FailureError(
+          'workspace',
           conflicts
             ? `Конфликт при слиянии в ${target}, слияние отменено — ничего не изменилось. «Разрешить конфликты» поручит их агенту. Файлы:\n${conflicts}`
             : `Слияние в ${target} не удалось: ${(r.stderr || r.stdout).trim().slice(-600)}`,

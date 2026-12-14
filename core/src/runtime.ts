@@ -4,7 +4,7 @@ import type { runClaude } from './agents/claude.js';
 import type { runCodex } from './agents/codex.js';
 import type { runOpencode } from './agents/opencode.js';
 import type { runAgy } from './agents/agy.js';
-import type { CheckResult, CoreEvent, CoreSettings } from './types.js';
+import type { CheckResult, CoreEvent, CoreSettings, FailureKind } from './types.js';
 
 export interface CoreOptions {
   dataDir: string;
@@ -48,7 +48,7 @@ export const CHECK_NAME = { lint: 'линтер', test: 'тесты', hooks: 'х
 export interface BasePrep {
   promise: Promise<void>;
   /** undefined — ещё идёт. */
-  result?: { at: string; checks: CheckResult[]; prepared?: boolean; error?: string; stopped?: boolean };
+  result?: { at: string; checks: CheckResult[]; prepared?: boolean; error?: string; errorKind?: FailureKind; stopped?: boolean };
   log: string[];
   applied?: boolean;
 }

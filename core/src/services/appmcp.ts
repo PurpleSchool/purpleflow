@@ -144,12 +144,17 @@ async function rpc(
       return reply({});
     case 'tools/list':
       return reply({ tools: srv.tools });
-    case 'tools/call':
+    case 'tools/call': {
+      const tool = String(m.params?.name ?? '');
+      let res: Json;
       try {
-        return reply(await srv.call(k, chatId, String(m.params?.name ?? ''), (m.params?.arguments as Json) ?? {}));
+        res = await srv.call(k, chatId, tool, (m.params?.arguments as Json) ?? {});
       } catch (e) {
-        return reply(text(e instanceof Error ? e.message : String(e), true));
+        res = text(e instanceof Error ? e.message : String(e), true);
       }
+      k.emit({ type: 'agent.tool', chatId, tool, ok: res.isError !== true });
+      return reply(res);
+    }
     default:
       return m.method.startsWith('notifications/')
         ? null

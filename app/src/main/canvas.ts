@@ -21,6 +21,8 @@ import {
   type CanvasFormat,
   type CanvasOp,
 } from '../shared/canvas';
+import { featuresOfOps } from '../shared/usage-events';
+import { recordFeature } from './usage-events';
 
 interface Batch {
   id: string;
@@ -479,6 +481,7 @@ export function registerCanvasIpc(win: () => WebContents | null) {
   });
   ipcMain.handle('canvas:apply', (_e, file: string, session: string, ops: CanvasOp[]) => {
     const b = applyBatch(file, { session, by: 'human', ops });
+    recordFeature(...featuresOfOps(ops));
     return { version: b.version };
   });
   ipcMain.handle('canvas:undo', (_e, file: string, session: string) => undo(file, session));
@@ -497,5 +500,8 @@ export function registerCanvasIpc(win: () => WebContents | null) {
   ipcMain.handle('canvas:stale', (_e, file: string, root?: string) => staleNodes(load(file).doc, file, root));
   ipcMain.handle('canvas:doc-rename', (_e, file: string, name: string) => docRename(file, name));
   ipcMain.handle('canvas:comments-get', (_e, file: string) => commentsGet(file));
-  ipcMain.handle('canvas:comments-set', (_e, file: string, comments: DocComment[]) => commentsSet(file, comments));
+  ipcMain.handle('canvas:comments-set', (_e, file: string, comments: DocComment[]) => {
+    if (comments.length) recordFeature('canvas_doc_comment');
+    return commentsSet(file, comments);
+  });
 }

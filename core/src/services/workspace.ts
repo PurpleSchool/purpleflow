@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { c } from '../agents/common.js';
+import { FailureError } from '../failure.js';
 import { Git } from '../git.js';
 import type { Kernel } from '../kernel.js';
 
@@ -26,7 +27,8 @@ export async function prepareWorkspace(k: Kernel, run: RunFile) {
     // Чужие незакоммиченные правки попали бы в коммит прогона — поэтому только с чистой копией.
     const dirty = await git.dirtyFiles(run.projectPath);
     if (dirty.length) {
-      throw new Error(
+      throw new FailureError(
+        'workspace',
         `В рабочей копии есть незакоммиченные изменения (${dirty.slice(0, 3).join(', ')}${dirty.length > 3 ? '…' : ''}). Закоммитьте или спрячьте их (git stash) — или выберите отдельную копию (worktree).`,
       );
     }
@@ -232,7 +234,8 @@ export async function prepareApp(
   });
   if (r.code !== 0) {
     const why = r.spawnError ?? (r.timedOut ? 'не уложилась в 10 минут' : `завершилась с кодом ${r.code}`);
-    throw new Error(
+    throw new FailureError(
+      'setup',
       `Подготовка к запуску (${cmd}) ${why}:\n${out
         .replace(/\x1b\[[0-9;]*m/g, '')
         .trim()
@@ -247,7 +250,8 @@ export async function ensureOnBranch(k: Kernel, r: RunFile) {
   const tools = await k.tools(['git']);
   const cur = await new Git(tools.git, k.opts.env).currentBranch(r.projectPath);
   if (cur !== r.branch)
-    throw new Error(
+    throw new FailureError(
+      'workspace',
       `Проект сейчас на ветке ${cur ?? 'detached HEAD'}. Переключитесь на ${r.branch} (git checkout ${r.branch}) и продолжите.`,
     );
 }
