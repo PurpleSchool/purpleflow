@@ -7,7 +7,7 @@
 // MCP: http://127.0.0.1:<порт>/mcp/<чат>/<ход>/<файл>/<подпись> — путь подписан ключом запуска, ядро строит его
 // само (core/src/designbridge.ts); «ход» — id ответа агента: по нему отменяются все правки этого хода.
 import { ScoutWatch } from './designScout';
-import { briefTool } from './designBrief';
+import { briefTool } from './mcpBrief';
 import { patchFailed, rememberFailed, runScript, updateFailed } from './designExec';
 import crypto from 'node:crypto';
 import fs from 'node:fs';

@@ -339,6 +339,19 @@ test('агент правит доску через MCP: сводка в ход�
 
     const ov = await tool('canvas_overview', {});
     expect(ov.text).toContain('Доска «board.canvas»: 3 ноды, 1 связь.');
+    // Адрес для agy (?brief): canvas_add объявлен коротко, поля — справкой по вызову без аргументов (#91).
+    const brief = async (method: string, params?: object) => {
+      const r = await fetch(`${url}?brief`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: ++rid, method, params }),
+      });
+      return ((await r.json()) as { result: { tools: { name: string; description: string }[]; content: { text: string }[] } }).result;
+    };
+    expect((await brief('tools/list')).tools.find((t) => t.name === 'canvas_add')!.description.length).toBeLessThan(120);
+    const help = (await brief('tools/call', { name: 'canvas_add', arguments: {} })).content[0].text;
+    expect(help).toContain('Место: x/y — точно');
+    expect(help).toContain('"mindmap"');
     const added = await tool('canvas_add', {
       nodes: [
         { ref: 'sum', type: 'note', text: 'Итог агента: введение готово', near: 'd1', place: 'right', color: '4' },

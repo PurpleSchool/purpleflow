@@ -37,6 +37,7 @@ import {
 } from '../shared/canvas';
 import { addMcpRoute, mcpSigned } from './design';
 import { applyBatch, importFiles, liveDoc, resolveRef } from './canvas';
+import { briefHelp, briefTool } from './mcpBrief';
 import { KIT_DIR, ensureKit, kitGuide } from './proto';
 
 type Json = Record<string, unknown>;
@@ -45,6 +46,8 @@ interface Ctx {
   turn: string;
   file: string;
   root?: string;
+  /** Адрес с ?brief (agy): главные инструменты объявлены коротко, справка — вызовом без аргументов. */
+  brief?: boolean;
 }
 
 const text = (t: string, isError = false) => ({ content: [{ type: 'text', text: t }], ...(isError ? { isError: true } : {}) });
@@ -599,12 +602,12 @@ function call(ctx: Ctx, name: string, args: Json) {
 }
 
 function ctxOf(url: string): Ctx | null {
-  const m = /^\/canvas\/([\w-]+)\/([\w-]+)\/([\w-]+)\/([\w-]+)\/([0-9a-f]{32})\/?$/.exec(url);
+  const m = /^\/canvas\/([\w-]+)\/([\w-]+)\/([\w-]+)\/([\w-]+)\/([0-9a-f]{32})\/?(\?brief)?$/.exec(url);
   if (!m) return null;
-  const [, s, t, f, r, sig] = m;
+  const [, s, t, f, r, sig, brief] = m;
   if (!mcpSigned(`canvas/${s}/${t}/${f}/${r}`, sig)) return null;
   const dec = (x: string) => Buffer.from(x, 'base64url').toString();
-  return { session: dec(s), turn: dec(t), file: dec(f), ...(r !== '_' ? { root: dec(r) } : {}) };
+  return { session: dec(s), turn: dec(t), file: dec(f), ...(r !== '_' ? { root: dec(r) } : {}), brief: Boolean(brief) };
 }
 
 /** Маршрут /canvas/… на MCP-сервере приложения (поднимает design.ts). */
@@ -624,10 +627,18 @@ export function registerCanvasMcp(): void {
         case 'ping':
           return reply({});
         case 'tools/list':
-          return reply({ tools: CANVAS_TOOLS });
+          return reply({ tools: ctx.brief ? CANVAS_TOOLS.map(briefTool) : CANVAS_TOOLS });
         case 'tools/call':
           try {
-            return reply(call(ctx, String(m.params?.name ?? ''), (m.params?.arguments as Json) ?? {}));
+            const name = String(m.params?.name ?? '');
+            const args = (m.params?.arguments as Json) ?? {};
+            const help = ctx.brief
+              ? briefHelp(
+                  CANVAS_TOOLS.find((t) => t.name === name),
+                  args,
+                )
+              : null;
+            return reply(help ? text(help) : call(ctx, name, args));
           } catch (e) {
             return reply(text(e instanceof Error ? e.message : String(e), true));
           }
