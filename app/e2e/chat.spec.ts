@@ -438,6 +438,8 @@ test('чат: вкладка «Файлы» — дерево проекта, с�
     // Папку — тоже перетаскиванием; файл — ещё и кликом.
     await src.getByRole('button', { name: 'src', exact: true }).first().dragTo(input);
     await expect(input).toHaveValue('@src/math.js @src ');
+    // Курсор возвращается в поле на следующем кадре — иначе поиск ниже набрался бы в чат.
+    await expect(input).toBeFocused();
     // «+» при наведении — в контекст; клик по файлу — его содержимое.
     await page.getByRole('textbox', { name: 'Найти файл' }).fill('math');
     const hit = page.getByRole('list', { name: 'Найденные файлы' }).getByRole('listitem', { name: 'src/math.js' });
