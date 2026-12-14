@@ -61,9 +61,6 @@ const isImage = (f: File) => /^image\/(png|jpe?g|gif|webp|bmp)$/.test(f.type);
 const baseName = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 const shownName = (p: string) => baseName(p).replace(/^[a-z0-9]+-/, '');
 
-/** «Изменить» в очереди ленты — текст в поле ввода того же чата, которое живёт в другом месте экрана. */
-const COMPOSE_EDIT = 'purpleflow:compose-edit';
-
 interface Picked {
   id: string;
   file: File;
@@ -192,17 +189,6 @@ export function ChatScreen({
     setText((cur) => (cur.trim() ? `${t}\n${cur}` : t));
     requestAnimationFrame(() => input.current?.focus());
   };
-  const editRef = useRef(editInCompose);
-  editRef.current = editInCompose;
-  useEffect(() => {
-    if (layout === 'feed') return;
-    const on = (e: Event) => {
-      const d = (e as CustomEvent<{ chatId: string; text: string }>).detail;
-      if (d?.chatId === chatId) editRef.current(d.text);
-    };
-    window.addEventListener(COMPOSE_EDIT, on);
-    return () => window.removeEventListener(COMPOSE_EDIT, on);
-  }, [chatId, layout]);
   const mirror = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const stick = useRef(true);
@@ -585,26 +571,21 @@ export function ChatScreen({
   const lastUser = messages.reduce((at, m, i) => (m.role === 'user' ? i : at), -1);
   const empty = !loading && messages.length === 0;
   const pill = layout === 'pill';
-  // Очередь: в полном чате — над полем ввода; в ленте без поля — под последним сообщением. «Изменить» кладёт текст
-  // в поле: своё или, если поле в другом месте (таблетка на холсте «Дизайна»), — туда событием.
+  // Очередь и фоновые команды — над полем ввода, где бы оно ни стояло: в чате, в панели «Чат» или на холсте.
   const queueBar = chat ? (
     <QueueBar
       chatId={chat.id}
       messages={messages}
-      inFeed={layout === 'feed'}
       onEdit={(m) => {
         // Сообщение из очереди убираем, чтобы не ушло дважды.
         void bridge.core
           .unqueueChat(chat.id, m.id)
-          .then(() => {
-            if (layout === 'feed') window.dispatchEvent(new CustomEvent(COMPOSE_EDIT, { detail: { chatId: chat.id, text: m.text } }));
-            else editInCompose(m.text);
-          })
+          .then(() => editInCompose(m.text))
           .catch((e) => setError(cleanErr(e)));
       }}
     />
   ) : null;
-  const bgBar = <BgBar messages={messages} inFeed={layout === 'feed'} />;
+  const bgBar = <BgBar messages={messages} />;
   const onMessagesRef = useRef(onMessages);
   onMessagesRef.current = onMessages;
   const loadedMessages = chat?.messages;
@@ -629,6 +610,15 @@ export function ChatScreen({
     setGen({ kind, model: '', ratio: '' });
     requestAnimationFrame(() => input.current?.focus());
   };
+  /** «+» вместо отдельных кнопок — там, где для них нет места: таблетка на холсте и поле в панели «Чат». */
+  const plus = (
+    <ComposePlus
+      locked={!signedIn}
+      onFiles={() => fileInput.current?.click()}
+      onFolder={() => void pickDir()}
+      onImage={() => startGen('image')}
+    />
+  );
   const mention = useMentions({ text, setText, input, projectPath, onCommand: startGen });
   const typedImage = genFromText(text);
   const promptPurpose = gen || typedImage ? 'image' : (purpose ?? (embedded ? 'design' : 'chat'));
@@ -883,9 +873,6 @@ export function ChatScreen({
                   </Fragment>
                 ),
               )}
-              {/* Поле ввода отдельно (чат «Дизайна»: лента слева, поле — на холсте) — очередь в ленте, под ответом. */}
-              {layout === 'feed' && bgBar}
-              {layout === 'feed' && queueBar}
             </div>
           </div>
           {away && layout !== 'pill' && (
@@ -904,8 +891,8 @@ export function ChatScreen({
             {error && <p className="chat-error">{error}</p>}
             {loginHint > 0 && <GenLoginHint key={loginHint} onClose={() => setLoginHint(0)} />}
             <BalanceStrip />
-            {layout === 'full' && bgBar}
-            {layout === 'full' && queueBar}
+            {layout !== 'feed' && bgBar}
+            {layout !== 'feed' && queueBar}
             <form
               className={`chat-compose ${pill ? 'is-pill' : ''} ${pill && tall ? 'is-tall' : ''}`}
               onSubmit={(e) => {
@@ -976,14 +963,7 @@ export function ChatScreen({
               )}
               {gen && <GenPill mode={gen} onChange={setGen} onClose={() => setGen(null)} />}
               <div className="chat-compose-row">
-                {pill && (
-                  <ComposePlus
-                    locked={!signedIn}
-                    onFiles={() => fileInput.current?.click()}
-                    onFolder={() => void pickDir()}
-                    onImage={() => startGen('image')}
-                  />
-                )}
+                {pill && plus}
                 <div className="compose-field">
                   {/* Подложка с тем же текстом: «/скилл» и «@путь» в ней — чипы; сам textarea прозрачный поверх. */}
                   <div className="compose-mirror" ref={mirror} aria-hidden>
@@ -1010,12 +990,12 @@ export function ChatScreen({
                     rows={1}
                     value={text}
                     placeholder={
-                      pill
-                        ? busy
-                          ? 'Агент работает — уточнение уйдёт следом'
-                          : 'Опишите правку… @ — файл, / — скилл'
-                        : gen
-                          ? 'Опишите картинку: что на ней, стиль, текст…'
+                      gen
+                        ? 'Опишите картинку: что на ней, стиль, текст…'
+                        : pill
+                          ? busy
+                            ? 'Агент работает — уточнение уйдёт следом'
+                            : 'Опишите правку… @ — файл, / — скилл'
                           : busy
                             ? 'Агент отвечает — можно дописать уточнение, оно уйдёт следующим'
                             : conf.edits && projectPath
@@ -1051,7 +1031,8 @@ export function ChatScreen({
                 </div>
               </div>
               <div className="chat-compose-bar">
-                {!pill && (
+                {!pill && embedded && plus}
+                {!pill && !embedded && (
                   <>
                     <button type="button" className="chat-attach" aria-label="Прикрепить файлы" onClick={() => fileInput.current?.click()}>
                       <Paperclip size={16} />
@@ -1179,22 +1160,11 @@ export function ChatScreen({
 }
 
 /**
- * Очередь — одна и та же полоска в обычном чате (над полем ввода) и в чате «Дизайна» (в ленте, под ответом):
+ * Очередь — одна и та же полоска над полем ввода в чате, «Дизайне» и на доске:
  * одно сообщение — строкой с действиями; несколько — «N сообщений в очереди» и начало первого, по нажатию
  * раскрывается список, где у каждого: отправить сейчас (прервать текущий ответ), изменить (вернуть текст в поле), убрать.
  */
-function QueueBar({
-  chatId,
-  messages,
-  inFeed,
-  onEdit,
-}: {
-  chatId: string;
-  messages: ChatMessage[];
-  /** В ленте «Дизайна» — только отступы другие. */
-  inFeed?: boolean;
-  onEdit: (m: ChatMessage) => void;
-}) {
+function QueueBar({ chatId, messages, onEdit }: { chatId: string; messages: ChatMessage[]; onEdit: (m: ChatMessage) => void }) {
   const [open, setOpen] = useState(false);
   const queued = messages.filter((m) => m.role === 'user' && m.queued);
   const many = queued.length > 1;
@@ -1252,7 +1222,7 @@ function QueueBar({
     );
   };
   return (
-    <div className={`chat-queue ${inFeed ? 'is-feed' : ''} ${open ? 'is-open' : ''}`} role="group" aria-label="Очередь сообщений">
+    <div className={`chat-queue ${open ? 'is-open' : ''}`} role="group" aria-label="Очередь сообщений">
       {many ? (
         <button
           type="button"
@@ -1300,7 +1270,7 @@ function elapsed(from: string, now: number): string {
  * Что агент запустил в фоне и что ещё идёт (сборка, тесты, сервер): полоской рядом с очередью, с таймером.
  * Одна — строкой; несколько — «Выполняется 2 команды», по нажатию список. «Вывод» открывает файл, куда пишет команда.
  */
-function BgBar({ messages, inFeed }: { messages: ChatMessage[]; inFeed?: boolean }) {
+function BgBar({ messages }: { messages: ChatMessage[] }) {
   const [open, setOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const running = messages.filter((m) => m.pending).flatMap((m) => (m.bg ?? []).filter((t) => t.state === 'running'));
@@ -1353,7 +1323,7 @@ function BgBar({ messages, inFeed }: { messages: ChatMessage[]; inFeed?: boolean
     </>
   );
   return (
-    <div className={`chat-queue chat-bg ${inFeed ? 'is-feed' : ''} ${open ? 'is-open' : ''}`} role="group" aria-label="Выполняется в фоне">
+    <div className={`chat-queue chat-bg ${open ? 'is-open' : ''}`} role="group" aria-label="Выполняется в фоне">
       {many ? (
         <button
           type="button"
@@ -1426,7 +1396,7 @@ function UserMessage({ m, skills }: { m: ChatMessage; skills: ReadonlySet<string
   );
 }
 
-/** «+» у поля в одну строку: вложения, папка и картинка — одним меню над полем. Рассуждения — в меню модели. */
+/** «+» у узкого поля (на холсте и в панели «Чат»): вложения, папка и картинка — одним меню над полем. Рассуждения — в меню модели. */
 function ComposePlus({
   locked,
   onFiles,

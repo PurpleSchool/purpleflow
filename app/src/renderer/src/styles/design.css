@@ -1669,7 +1669,8 @@ body.is-scrubbing {
   top: 12px;
   bottom: auto;
 }
-.chat-compose.is-pill textarea::placeholder {
+.chat-compose.is-pill textarea::placeholder,
+.design-side-chat textarea::placeholder {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -2927,8 +2928,8 @@ html[data-material] .app.is-design.is-collapsed {
 }
 
 /* Поле ввода в панели «Чат» (в «Дизайне» и на доске): панель того же тона, что и обычное поле, — поэтому здесь поле
-   темнее панели, с обводкой, а под ним — подложка панели, чтобы лента не просвечивала. Узко — только главное:
-   скрепка, доступ, модель, «Улучшить», голос и отправка (как в поле на холсте). */
+   темнее панели, с обводкой, а под ним — подложка панели, чтобы лента не просвечивала. Узко — как
+   в поле на холсте: «+» (файлы, папка, картинка), доступ, модель, «Улучшить», голос и отправка. */
 .design-side-chat .chat-main > .chat-compose-wrap:not([hidden]) {
   padding: var(--s-4) 8px 8px;
   background: linear-gradient(to bottom, transparent, var(--pop-bg) var(--s-4));
@@ -2942,11 +2943,6 @@ html[data-material] .app.is-design.is-collapsed {
 }
 .design-side-chat .chat-compose-wrap .chat-compose:focus-within {
   box-shadow: 0 0 0 1px var(--text-4);
-}
-.design-side-chat .chat-compose-bar .chat-attach[aria-label='Добавить папку в контекст'],
-.design-side-chat .chat-compose-bar .chat-compose-sep,
-.design-side-chat .chat-compose-bar .chat-gen-menu {
-  display: none;
 }
 
 /* Переезд поля ввода между холстом и панелью «Чат» (lib/composeMove.ts): одно имя на оба места — в каждый момент

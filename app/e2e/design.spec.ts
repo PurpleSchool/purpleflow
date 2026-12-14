@@ -1534,7 +1534,7 @@ test('дизайн: сохранение только явно — «Не сох
   }
 });
 
-test('дизайн: очередь сообщений — в ленте чата слева, «Изменить» возвращает текст в поле на холсте', async () => {
+test('дизайн: очередь сообщений — над полем ввода и в панели «Чат», и на холсте, «Изменить» возвращает текст в поле', async () => {
   const box = makeSandbox();
   const file = path.join(box.repo, 'q.pen');
   fs.writeFileSync(file, JSON.stringify(PEN, null, 2));
@@ -1562,6 +1562,14 @@ test('дизайн: очередь сообщений — в ленте чата
     await panel(page, 'Чат');
     await expect(page.locator('.design-compose')).toHaveCount(0);
     await expect(input).toHaveValue('Коротко');
+    // В узкой панели — то же меню «+», что у поля на холсте: файлы, папка и картинка на месте.
+    await composeBox(page).getByRole('button', { name: 'Вложения и настройки' }).click();
+    const plus = page.getByRole('menu', { name: 'Вложения и настройки' });
+    for (const name of [/Прикрепить файлы/, /Добавить папку/, /Картинка/])
+      await expect(plus.getByRole('menuitem', { name })).toBeInViewport({ ratio: 1 });
+    if (process.env.PURPLEFLOW_SHOTS) await page.screenshot({ path: path.join(process.env.PURPLEFLOW_SHOTS, 'pf-compose-plus.png') });
+    await composeBox(page).getByRole('button', { name: 'Вложения и настройки' }).click();
+    await expect(plus).toHaveCount(0);
     await input.fill('Подумай ДОЛГИЙ_ОТВЕТ');
     await input.press('Enter');
     await expect(composeBox(page).getByRole('button', { name: 'Остановить ответ' })).toBeVisible();
@@ -1569,9 +1577,8 @@ test('дизайн: очередь сообщений — в ленте чата
     await expect(page.locator('canvas.design-agent-layer[data-agent="Claude"][data-agent-waiting]')).toBeAttached();
     await input.fill('Поправь кнопку');
     await input.press('ControlOrMeta+Enter');
-    // Очередь — в ленте слева, не над полем на холсте.
-    // Та же полоска, что в обычном чате.
-    const queue = page.locator('.design-side-chat').getByRole('group', { name: 'Очередь сообщений' });
+    // Очередь — над полем ввода, где бы оно ни стояло: та же полоска, что в обычном чате.
+    const queue = composeBox(page).getByRole('group', { name: 'Очередь сообщений' });
     await expect(queue).toContainText('1 сообщение в очереди');
     // Сообщение встало в очередь — агент по-прежнему работает.
     await expect(composeBox(page).getByRole('button', { name: 'Остановить ответ' })).toBeVisible();
@@ -1585,7 +1592,16 @@ test('дизайн: очередь сообщений — в ленте чата
     await expect(queue.getByRole('listitem')).toHaveCount(2);
     await queue.getByRole('listitem').nth(1).getByRole('button', { name: 'Убрать из очереди' }).click();
     await expect(queue).toContainText('1 сообщение в очереди');
-    await expect(page.locator('.design-compose').getByRole('group', { name: 'Очередь сообщений' })).toHaveCount(0);
+    // Закрыли панель — поле на холсте, очередь над ним.
+    await page.getByRole('tablist', { name: 'Панели макета' }).getByRole('tab', { name: 'Чат', exact: true }).click();
+    const onCanvas = page.locator('.design-compose').getByRole('group', { name: 'Очередь сообщений' });
+    await expect(onCanvas).toContainText('Поправь кнопку');
+    await page.waitForTimeout(500);
+    const bar = (await onCanvas.boundingBox())!;
+    const pill = (await form.boundingBox())!;
+    expect(bar.y).toBeLessThan(pill.y);
+    expect(bar.x).toBeGreaterThanOrEqual(pill.x);
+    if (process.env.PURPLEFLOW_SHOTS) await page.screenshot({ path: path.join(process.env.PURPLEFLOW_SHOTS, 'pf-compose-queue.png') });
     // «Изменить» — текст в поле на холсте, очередь пуста.
     await queue.getByRole('button', { name: 'Изменить' }).click();
     await expect(input).toHaveValue('Поправь кнопку');

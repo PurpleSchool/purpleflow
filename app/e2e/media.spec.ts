@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import http from 'node:http';
+import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { expect, test } from '@playwright/test';
-import { launch, makeSandbox, quit } from './harness';
+import { launch, makeSandbox, openRepoProject, quit } from './harness';
 
 // Картинки через MCP PurpleSchool: после входа — переключатель и модели в «Аккаунте»; в чате агент подключает сервер
 // с ключом аккаунта, а нарисованная картинка видна прямо в ответе.
@@ -220,6 +221,12 @@ test('«Создать картинку»: кнопкой и командой /�
   const api = fakeApi({ auth: [], paid: true });
   await new Promise<void>((r) => api.listen(0, '127.0.0.1', r));
   const box = makeSandbox({ settings: { enabledAgents: ['claude', 'codex'] } });
+  const pen = {
+    version: '2.25',
+    variables: {},
+    children: [{ id: 'f1', type: 'frame', name: 'Главная', x: 0, y: 0, width: 400, height: 300, children: [] }],
+  };
+  fs.writeFileSync(path.join(box.repo, 'pic.pen'), JSON.stringify(pen));
   const l = await launch(box, { PURPLEFLOW_API_URL: `http://127.0.0.1:${(api.address() as AddressInfo).port}` });
   const p = l.page;
   const field = p.locator('.chat-compose textarea');
@@ -259,6 +266,29 @@ test('«Создать картинку»: кнопкой и командой /�
     await field.press('Escape');
     await field.press('Enter');
     await expect.poll(lastPrompt).toContain('Сгенерируй картинку через generate_image: лиса в лесу');
+
+    // «Дизайн»: картинка — в меню «+» и у поля на холсте, и в панели «Чат»; подсказка в поле — про картинку.
+    await p.getByRole('button', { name: 'Проекты' }).click();
+    await openRepoProject(p);
+    await p.getByRole('button', { name: 'Создать', exact: true }).first().click();
+    await p.getByRole('menuitem', { name: /Дизайн/ }).click();
+    await p
+      .getByRole('list', { name: 'Макеты в проекте' })
+      .getByRole('button', { name: /pic\.pen/ })
+      .click();
+    const drawn = p.locator('.chat-compose-wrap:not([hidden])');
+    for (const where of ['canvas', 'panel']) {
+      if (where === 'panel') await p.getByRole('tab', { name: 'Чат', exact: true }).click();
+      await drawn.getByRole('button', { name: 'Вложения и настройки' }).click();
+      await p.getByRole('menuitem', { name: /Картинка/ }).click();
+      await expect(drawn.locator('textarea')).toHaveAttribute('placeholder', /Опишите картинку/);
+      // Подсказка не переносится: поле — в одну строку, без полосы прокрутки.
+      expect(await drawn.locator('textarea').evaluate((t) => t.scrollHeight - t.clientHeight)).toBeLessThanOrEqual(1);
+      const out = drawn.getByRole('button', { name: 'Выйти из режима картинки' });
+      await expect(out).toBeInViewport({ ratio: 1 });
+      if (process.env.PURPLEFLOW_SHOTS) await p.screenshot({ path: path.join(process.env.PURPLEFLOW_SHOTS, `pf-gen-${where}.png`) });
+      await out.click();
+    }
   } finally {
     await quit(l);
     api.close();

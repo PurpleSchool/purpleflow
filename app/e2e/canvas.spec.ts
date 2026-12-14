@@ -1,4 +1,6 @@
 import fs from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { launch, makeSandbox, openRepoProject, quit } from './harness';
@@ -1097,6 +1099,15 @@ test('шапка и панели доски: «Сохранить» и ⌘S, и�
   fs.writeFileSync(path.join(box.repo, 'docs', 'lesson.md'), '# Урок 1\n');
   const file = path.join(box.repo, 'docs', 'board.canvas');
   fs.writeFileSync(file, BOARD);
+  const server = http.createServer((_q, r) =>
+    r
+      .writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+      .end(
+        '<body style="margin:0"><a href="/x" style="display:inline-block;margin:20px;padding:160px;background:#fcc">Создать</a></body>',
+      ),
+  );
+  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+  const port = (server.address() as AddressInfo).port;
   const l = await launch(box, { PURPLEFLOW_CHAT_BROWSER: 'on' });
   const { page } = l;
   try {
@@ -1139,9 +1150,28 @@ test('шапка и панели доски: «Сохранить» и ⌘S, и�
     const side = (await page.locator('.canvas-side').boundingBox())!;
     expect(side.width).toBeGreaterThanOrEqual(520);
     if (process.env.PURPLEFLOW_SHOTS) await page.screenshot({ path: path.join(process.env.PURPLEFLOW_SHOTS, 'pf-canvas-tools.png') });
+
+    // «Указать элемент» — как в чате: элемент страницы чипом в поле ввода под доской.
+    const web = page.locator('.canvas-side-browser');
+    await web.getByLabel('Адрес').fill(`127.0.0.1:${port}`);
+    await web.getByLabel('Адрес').press('Enter');
+    // Страница лежит в слое окна поверх панели.
+    const view = page.locator('webview');
+    await expect
+      .poll(() => view.evaluate((w: Electron.WebviewTag) => !w.isLoading() && w.getURL()).catch(() => ''), { timeout: 15_000 })
+      .toContain(String(port));
+    await web.getByRole('button', { name: 'Указать элемент' }).click();
+    await expect(web.getByText(/Наведите на элемент/)).toBeVisible();
+    const vb = (await view.boundingBox())!;
+    await page.mouse.move(vb.x + 150, vb.y + 140);
+    await page.mouse.move(vb.x + 160, vb.y + 145);
+    await page.mouse.click(vb.x + 160, vb.y + 145);
+    await expect(page.locator('.design-compose textarea')).toHaveValue('⌖a «Создать» ');
+    if (process.env.PURPLEFLOW_SHOTS) await page.screenshot({ path: path.join(process.env.PURPLEFLOW_SHOTS, 'pf-canvas-pick.png') });
     expect(l.errors).toEqual([]);
   } finally {
     await quit(l);
+    server.close();
   }
 });
 

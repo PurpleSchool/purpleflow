@@ -85,6 +85,7 @@ import { DocView } from '../components/CanvasDoc';
 import type { DocComment } from '../../../shared/ipc';
 import { ChatScreen } from './Chat';
 import { moveCompose } from '../lib/composeMove';
+import { formatPick, pickLabel } from '../lib/pickElement';
 import { ChatFiles } from './ChatFiles';
 import { ChatWebPane, useChatBrowserAvailable } from '../components/ChatWebPane';
 import { useChatWeb } from '../lib/chatWeb';
@@ -916,7 +917,12 @@ function CanvasEditor({ chatId }: { chatId: string }) {
         {/* Браузер общий с агентом доски: он показывает, что делает, а человек может войти на сайт. */}
         {hasBrowser && (
           <div className="canvas-side-pane canvas-side-browser" hidden={side !== 'browser'}>
-            <ChatWebPane chatId={chatId} canRun={false} busy={working} />
+            <ChatWebPane
+              chatId={chatId}
+              canRun={false}
+              busy={working}
+              onPick={(el) => setInsert((cur) => ({ refs: [{ label: pickLabel(el), full: formatPick(el) }], n: (cur?.n ?? 0) + 1 }))}
+            />
           </div>
         )}
         <div
