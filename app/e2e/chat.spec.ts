@@ -158,7 +158,12 @@ test('чат: панель под полем ввода, таблица и бл�
     path.join(home, '.claude.json'),
     JSON.stringify({ mcpServers: { github: { type: 'http', url: 'https://gh.example/mcp' } } }),
   );
-  const l = await launch(box, { HOME: home });
+  // Модели по подписке — из кэша, а не с настоящего сервера: иначе тест зависит от сети.
+  fs.writeFileSync(
+    path.join(box.profile, 'proxy-models.json'),
+    JSON.stringify({ anthropic: [], openai: [{ id: 'deepseek-v4-pro', displayName: 'DeepSeek V4 Pro' }] }),
+  );
+  const l = await launch(box, { HOME: home, PURPLEFLOW_API_URL: 'http://127.0.0.1:9' });
   const { page } = l;
   try {
     await page.getByRole('button', { name: 'Создать', exact: true }).click();
