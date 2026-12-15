@@ -14,7 +14,9 @@ import {
   ArchiveRestore,
   ArrowDown,
   ArrowUp,
+  ChevronDown,
   CircleAlert,
+  Columns2,
   CircleCheck,
   Copy,
   ExternalLink,
@@ -32,10 +34,12 @@ import {
   Play,
   PlusCircle,
   RefreshCw,
+  Rows2,
   Sparkles,
   SquareTerminal,
   Trash2,
   Undo2,
+  X,
 } from 'lucide-react';
 import { TerminalPane } from '../components/TerminalPane';
 import { GitView } from '../components/GitView';
@@ -115,6 +119,18 @@ export function useSideWidth() {
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
   };
+  /** Панели нужна ширина не меньше min (две половины рядом): расширить, но чату слева оставить 360 px. */
+  const ensure = (min: number) => {
+    const room = (document.querySelector('.chat-body')?.clientWidth ?? window.innerWidth) - 360 - 56;
+    const w = Math.max(width, Math.min(min, room));
+    if (w === width) return;
+    setWidth(w);
+    try {
+      localStorage.setItem(WIDTH_KEY, String(Math.round(w)));
+    } catch {
+      /* без памяти о ширине */
+    }
+  };
   const reset = () => {
     setWidth(640);
     try {
@@ -123,7 +139,7 @@ export function useSideWidth() {
       /* без памяти о ширине */
     }
   };
-  return { width, startResize, reset };
+  return { width, startResize, reset, ensure };
 }
 
 /**
@@ -147,7 +163,24 @@ export function ChatSide({
   reveal,
   onRevealed,
   closing = false,
+  second = null,
+  split = { dir: 'row', ratio: 0.5 },
+  onSplit,
+  onSecond,
+  onFocusCell,
+  onWiden,
 }: {
+  /** Вторая половина панели: свой инструмент рядом с первым (браузер и макет, браузер и терминал…). */
+  second?: ChatPane | null;
+  /** Как поделена панель: row — столбцами, col — строками; ratio — доля первой половины. */
+  split?: SideSplit;
+  onSplit?: (s: SideSplit) => void;
+  /** Поставить инструмент во вторую половину; null — убрать её. */
+  onSecond?: (p: ChatPane | null) => void;
+  /** Человек работает в этой половине: значок в полосе заменит инструмент именно в ней. */
+  onFocusCell?: (cell: 'a' | 'b') => void;
+  /** Панель столбцами — узкой ей тесно: попросить ширину не меньше этой. */
+  onWiden?: (min: number) => void;
   chat: ChatFile;
   /** Открыть файл во вкладке «Файлы» (ссылка из карточки агента); onRevealed — открыли. */
   reveal?: { path: string; line?: number; n: number } | null;
@@ -195,29 +228,191 @@ export function ChatSide({
         .catch(() => {});
   }, [chat.projectPath]);
   const canRun = Boolean(cfg?.runCommand && cfg.appUrl);
+  const box = useRef<HTMLElement>(null);
+  const two = second && second !== pane ? second : null;
+  /** В какой половине инструмент: a — первая, b — вторая, null — не открыт (смонтированный — скрыт). */
+  const cellOf = (p: ChatPane): 'a' | 'b' | null => (p === pane ? 'a' : p === two ? 'b' : null);
+  const place = (p: ChatPane) => {
+    const c = cellOf(p);
+    return {
+      hidden: !c,
+      style: c ? { gridArea: c } : undefined,
+      onPointerDownCapture: c ? () => onFocusCell?.(c) : undefined,
+    };
+  };
+  /** Перейти к инструменту из другого (Git из «Изменений», браузер из «Запуска»): уже открыт рядом — не трогаем. */
+  const show = (p: ChatPane) => {
+    if (!cellOf(p)) onPane(p);
+  };
+  const [menu, setMenu] = useState<{ cell: 'a' | 'b' | 'new'; at: { x: number; y: number }; from: HTMLElement } | null>(null);
+  const mac = bridge.platform === 'darwin';
+  const choices = paneChoices(chat);
+  /** Поставить инструмент: в свою половину (смена) или рядом (новая половина). */
+  const choose = (cell: 'a' | 'b' | 'new', p: ChatPane) => {
+    if (cell === 'a') {
+      if (p === two) onSecond?.(pane);
+      onPane(p);
+    } else if (cell === 'b') {
+      if (p === pane) onPane(two!);
+      onSecond?.(p);
+    } else {
+      onSecond?.(p);
+      if (split.dir === 'row') onWiden?.(SPLIT_MIN_W);
+    }
+  };
+  const closeCell = (cell: 'a' | 'b') => {
+    if (cell === 'a' && two) onPane(two);
+    onSecond?.(null);
+  };
+  // Разделитель между половинами: доля первой — от 20 до 80 %.
+  const startSplit = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const el = box.current;
+    if (!el) return;
+    e.preventDefault();
+    const r = el.getBoundingClientRect();
+    let ratio = split.ratio;
+    const move = (ev: PointerEvent) => {
+      const v = split.dir === 'row' ? (ev.clientX - r.left) / r.width : (ev.clientY - r.top) / r.height;
+      ratio = Math.min(0.8, Math.max(0.2, v));
+      onSplit?.({ ...split, ratio });
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      document.body.classList.remove('is-col-resizing', 'is-side-resizing');
+    };
+    document.body.classList.add('is-col-resizing', 'is-side-resizing');
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+  const r = split.ratio;
+  const grid = !two
+    ? { gridTemplateAreas: '"ah" "a"', gridTemplateRows: 'auto minmax(0, 1fr)', gridTemplateColumns: 'minmax(0, 1fr)' }
+    : split.dir === 'row'
+      ? {
+          gridTemplateAreas: '"ah g bh" "a g b"',
+          gridTemplateColumns: `minmax(0, ${r}fr) 12px minmax(0, ${1 - r}fr)`,
+          gridTemplateRows: 'auto minmax(0, 1fr)',
+        }
+      : {
+          gridTemplateAreas: '"ah" "a" "g" "bh" "b"',
+          gridTemplateRows: `auto minmax(0, ${r}fr) 12px auto minmax(0, ${1 - r}fr)`,
+          gridTemplateColumns: 'minmax(0, 1fr)',
+        };
+  const head = (cell: 'a' | 'b', p: ChatPane) => (
+    <header key={cell} className="chat-side-head" style={{ gridArea: `${cell}h` }} onPointerDownCapture={() => onFocusCell?.(cell)}>
+      <button
+        type="button"
+        className="chat-side-pick"
+        aria-label="Сменить инструмент"
+        title="Сменить инструмент в этой половине"
+        aria-haspopup="menu"
+        aria-expanded={menu?.cell === cell}
+        onClick={(e) => {
+          const b = e.currentTarget.getBoundingClientRect();
+          setMenu({ cell, at: { x: b.left, y: b.bottom + 4 }, from: e.currentTarget });
+        }}
+      >
+        {PANE_TITLE[p].icon}
+        <h2>{paneTitle(p, chat)}</h2>
+        <ChevronDown size={14} className="chat-side-pick-caret" />
+      </button>
+      <span className="chat-side-head-gap" />
+      {!two && (
+        <button
+          type="button"
+          className="chat-side-head-btn"
+          aria-label="Открыть рядом"
+          title="Открыть рядом второй инструмент (⌥ + значок в полосе)"
+          aria-haspopup="menu"
+          onClick={(e) => {
+            const b = e.currentTarget.getBoundingClientRect();
+            setMenu({ cell: 'new', at: { x: b.right - 240, y: b.bottom + 4 }, from: e.currentTarget });
+          }}
+        >
+          <Columns2 size={15} />
+        </button>
+      )}
+      {two && cell === 'a' && (
+        <button
+          type="button"
+          className="chat-side-head-btn"
+          aria-label={split.dir === 'row' ? 'Расположить строками' : 'Расположить столбцами'}
+          title={split.dir === 'row' ? 'Расположить строками' : 'Расположить столбцами'}
+          onClick={() => {
+            const dir = split.dir === 'row' ? 'col' : 'row';
+            onSplit?.({ ...split, dir });
+            if (dir === 'row') onWiden?.(SPLIT_MIN_W);
+          }}
+        >
+          {split.dir === 'row' ? <Rows2 size={15} /> : <Columns2 size={15} />}
+        </button>
+      )}
+      {two && (
+        <button
+          type="button"
+          className="chat-side-head-btn"
+          aria-label="Закрыть половину"
+          title="Закрыть эту половину"
+          onClick={() => closeCell(cell)}
+        >
+          <X size={15} />
+        </button>
+      )}
+    </header>
+  );
 
   return (
-    <section className={`run-main chat-side ${closing ? 'is-closing' : ''}`} style={{ width }} aria-label="Код и браузер">
+    <section
+      ref={box}
+      className={`run-main chat-side ${closing ? 'is-closing' : ''} ${two ? `is-split is-${split.dir}` : ''}`}
+      style={{ width, ...grid }}
+      aria-label="Код и браузер"
+    >
       <div
         className="side-resize"
         onPointerDown={onResize}
         onDoubleClick={onResetWidth}
         title="Потяните, чтобы изменить ширину; двойной клик — по умолчанию"
       />
-      {/* Название открытого инструмента: вкладок над ним нет, выбирается он в полосе справа. */}
-      {/* У браузера заголовок — его собственные вкладки. */}
-      {pane !== 'browser' && pane !== 'terminal' && (
-        <header className="chat-side-head">
-          {PANE_TITLE[pane].icon}
-          <h2>{pane === 'files' && !chat.projectPath ? 'Файлы чата' : PANE_TITLE[pane].label}</h2>
-        </header>
+      {/* Заголовок каждой половины: название (по нажатию — сменить инструмент), «Открыть рядом», закрыть. */}
+      {head('a', pane)}
+      {two && head('b', two)}
+      {two && (
+        <div
+          className="chat-side-split"
+          style={{ gridArea: 'g' }}
+          role="separator"
+          aria-orientation={split.dir === 'row' ? 'vertical' : 'horizontal'}
+          aria-label="Граница между половинами"
+          onPointerDown={startSplit}
+          onDoubleClick={() => onSplit?.({ ...split, ratio: 0.5 })}
+          title="Потяните, чтобы поменять доли; двойной клик — поровну"
+        />
       )}
-      <div className="chat-side-body" hidden={pane !== 'session'}>
-        {pane === 'session' && <ChatSessionPane chat={chat} model={model} busy={busy} />}
+      {menu && (
+        <FileMenu
+          at={menu.at}
+          title={menu.cell === 'new' ? 'Открыть рядом' : 'Инструмент'}
+          returnFocus={menu.from}
+          onClose={() => setMenu(null)}
+          items={choices
+            .filter((c) => c.id !== pane && c.id !== two)
+            .map((c) => ({
+              id: c.id,
+              label: c.label,
+              icon: PANE_TITLE[c.id].icon,
+              hint: paneLabel(c.id, mac),
+              run: () => choose(menu.cell, c.id),
+            }))}
+        />
+      )}
+      <div className="chat-side-body" {...place('session')}>
+        {cellOf('session') && <ChatSessionPane chat={chat} model={model} busy={busy} />}
       </div>
-      <div className="chat-side-body" hidden={pane !== 'files'}>
+      <div className="chat-side-body" {...place('files')}>
         {/* Без проекта — рабочая папка чата: видно, какие файлы агент создал или поменял. */}
-        {pane === 'files' && (chat.projectPath ?? workDir) && (
+        {cellOf('files') && (chat.projectPath ?? workDir) && (
           <ChatFiles
             projectPath={(chat.projectPath ?? workDir)!}
             refresh={busy ? 'busy' : chat.updatedAt}
@@ -227,31 +422,31 @@ export function ChatSide({
           />
         )}
       </div>
-      <div className="chat-side-body" hidden={pane !== 'code'}>
+      <div className="chat-side-body" {...place('code')}>
         {/* При смене ветки заново читаем дифф и индекс, сбрасываем режим дополнения прошлого коммита. */}
-        {chat.projectPath && <ChatCode key={branchVersion} chat={chat} busy={busy} onGit={() => onPane('git')} />}
+        {chat.projectPath && <ChatCode key={branchVersion} chat={chat} busy={busy} onGit={() => show('git')} />}
       </div>
-      <div className="chat-side-body" hidden={pane !== 'git'}>
-        {chat.projectPath && pane === 'git' && (
+      <div className="chat-side-body" {...place('git')}>
+        {chat.projectPath && cellOf('git') && (
           <div className="chat-code">
             <GitView projectPath={chat.projectPath} refresh={busy ? 'busy' : chat.updatedAt} onBranchChange={onBranchChange} />
           </div>
         )}
       </div>
-      <div className="chat-side-body" hidden={pane !== 'run'}>
-        {chat.projectPath && pane === 'run' && (
-          <ChatRunPane projectPath={chat.projectPath} cfg={cfg} preview={preview} onOpenBrowser={() => onPane('browser')} />
+      <div className="chat-side-body" {...place('run')}>
+        {chat.projectPath && cellOf('run') && (
+          <ChatRunPane projectPath={chat.projectPath} cfg={cfg} preview={preview} onOpenBrowser={() => show('browser')} />
         )}
       </div>
-      <div className="chat-side-body" hidden={pane !== 'design'}>
+      <div className="chat-side-body" {...place('design')}>
         {/* Макет для вёрстки: смонтирован, пока открыт, — холст не перечитывает файл при каждом переключении. */}
-        {pane === 'design' && <ChatDesignPane chat={chat} onRef={onRef} />}
+        {cellOf('design') && <ChatDesignPane chat={chat} onRef={onRef} />}
       </div>
-      <div className="chat-side-body" hidden={pane !== 'terminal'}>
+      <div className="chat-side-body" {...place('terminal')}>
         {/* Терминал — в папке проекта, без проекта — в рабочей папке чата. Оболочки живут и при закрытой панели. */}
-        {pane === 'terminal' && <TerminalPane chatId={chat.id} cwd={chat.projectPath ?? workDir} />}
+        {cellOf('terminal') && <TerminalPane chatId={chat.id} cwd={chat.projectPath ?? workDir} />}
       </div>
-      <div className="chat-side-body" hidden={pane !== 'browser'}>
+      <div className="chat-side-body" {...place('browser')}>
         {/* Браузер общий с агентом (его вкладки и вкладки человека); без него (Windows) — встроенный браузер окна. */}
         {sharedBrowser === null ? null : sharedBrowser ? (
           <ChatWebPane chatId={chat.id} preview={preview} canRun={canRun} busy={busy} onSendEdits={onSendEdits} />
@@ -290,6 +485,31 @@ const PANE_TITLE: Record<ChatPane, { label: string; icon: ReactNode }> = {
   design: { label: 'Макет', icon: <PenTool size={16} /> },
 };
 
+/** Как поделена панель: row — две половины рядом, col — одна над другой; ratio — доля первой. */
+export interface SideSplit {
+  dir: 'row' | 'col';
+  ratio: number;
+}
+
+/** Ширина панели, при которой две половины рядом ещё удобны. */
+const SPLIT_MIN_W = 960;
+
+/** Название инструмента в заголовке половины. */
+const paneTitle = (p: ChatPane, chat: ChatFile) => (p === 'files' && !chat.projectPath ? 'Файлы чата' : PANE_TITLE[p].label);
+
+/** Инструменты, которые есть в этом чате (как в полосе значков): без проекта — без «Изменений», Git и «Запуска». */
+function paneChoices(chat: ChatFile): { id: ChatPane; label: string }[] {
+  const ids: ChatPane[] = [
+    'session',
+    'files',
+    ...(chat.projectPath ? (['code', 'git', 'run'] as const) : []),
+    'browser',
+    'terminal',
+    ...(chat.design ? [] : (['design'] as const)),
+  ];
+  return ids.map((id) => ({ id, label: paneTitle(id, chat) }));
+}
+
 /**
  * Полоса значков справа — всегда на месте. Значок открывает инструмент слева от полосы,
  * повторное нажатие на выбранный — закрывает.
@@ -298,13 +518,21 @@ export function ChatSideRail({
   chat,
   changed,
   active,
+  second = null,
   onOpen,
+  onToggle,
 }: {
   chat: ChatFile;
   changed: string[] | null;
   active: ChatPane | null;
+  /** Инструмент во второй половине панели — его значок тоже выбран. */
+  second?: ChatPane | null;
   onOpen: (p: ChatPane | null) => void;
+  /** Значок нажат: открыть или закрыть инструмент; beside — ⌥-клик, открыть рядом. Без него — onOpen. */
+  onToggle?: (p: ChatPane, beside: boolean) => void;
 }) {
+  const isOn = (p: ChatPane) => active === p || second === p;
+  const toggle = (p: ChatPane, beside = false) => (onToggle ? onToggle(p, beside) : onOpen(active === p ? null : p));
   const ctx = chatSession(chat).context;
   const preview = usePreview(chat.id);
   // Свои подсказки: системные title в окне Electron появляются не всегда.
@@ -364,26 +592,26 @@ export function ChatSideRail({
   );
   // ⌘1…⌘8: та же кнопка, что мышью, — открыть вкладку, повторно — закрыть. Вкладки, которой в этом чате нет, клавиша не трогает.
   const here = new Set<ChatPane>(['session', ...items.map((it) => it.id)]);
-  const latest = useRef({ here, active, onOpen });
-  latest.current = { here, active, onOpen };
+  const latest = useRef({ here, toggle });
+  latest.current = { here, toggle };
   useEffect(
     () =>
       onPane((p) => {
-        const { here, active, onOpen } = latest.current;
+        const { here, toggle } = latest.current;
         if (!here.has(p)) return;
         setTip(null);
-        onOpen(active === p ? null : p);
+        toggle(p);
       }),
     [],
   );
   return (
     <aside className="run-main chat-side is-collapsed" aria-label="Панель чата">
       <button
-        className={`chat-rail-session ${active === 'session' ? 'is-on' : ''}`}
-        aria-pressed={active === 'session'}
-        onClick={() => {
+        className={`chat-rail-session ${isOn('session') ? 'is-on' : ''}`}
+        aria-pressed={isOn('session')}
+        onClick={(e) => {
           setTip(null);
-          onOpen(active === 'session' ? null : 'session');
+          toggle('session', e.altKey);
         }}
         onMouseEnter={(e) => showTip(sessionTip, e.currentTarget)}
         onMouseLeave={() => setTip(null)}
@@ -398,16 +626,16 @@ export function ChatSideRail({
         {items.map((it) => (
           <button
             key={it.id}
-            className={`chat-rail-tab ${active === it.id ? 'is-on' : ''}`}
+            className={`chat-rail-tab ${isOn(it.id) ? 'is-on' : ''}`}
             aria-label={it.label}
-            aria-pressed={active === it.id}
+            aria-pressed={isOn(it.id)}
             onMouseEnter={(e) => showTip(withKey(it.label, it.id), e.currentTarget)}
             onMouseLeave={() => setTip(null)}
             onFocus={(e) => showTip(withKey(it.label, it.id), e.currentTarget)}
             onBlur={() => setTip(null)}
-            onClick={() => {
+            onClick={(e) => {
               setTip(null);
-              onOpen(active === it.id ? null : it.id);
+              toggle(it.id, e.altKey);
             }}
           >
             {it.icon}

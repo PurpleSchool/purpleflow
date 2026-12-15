@@ -1612,9 +1612,97 @@ button.dd:hover:not(:disabled),
 }
 .chat-side-head h2 {
   margin: 0;
+  overflow: hidden;
   color: var(--text-1);
   font-size: var(--fs-14);
   font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* Панель — сетка: одна половина или две (столбцами или строками); инструменты раскладываются по ячейкам,
+   не переезжая в DOM, — браузер, терминал и холст при смене раскладки не перезагружаются. */
+.chat-side.run-main:not(.is-collapsed) {
+  display: grid;
+}
+.chat-side.is-split .chat-side-head {
+  height: 48px;
+  padding: 0 var(--s-3) 0 var(--s-5);
+}
+/* Название — кнопка: сменить инструмент в этой половине. */
+.chat-side-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+  margin-left: calc(-1 * var(--s-2));
+  padding: 6px var(--s-2);
+  border-radius: var(--r-m);
+  color: inherit;
+}
+.chat-side-pick:hover,
+.chat-side-pick[aria-expanded='true'] {
+  background: var(--bg-4);
+}
+.chat-side-pick > svg {
+  flex: none;
+}
+.chat-side-pick-caret {
+  color: var(--text-3);
+}
+.chat-side-head-gap {
+  flex: 1;
+}
+.chat-side-head-btn {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--r-m);
+  color: var(--text-3);
+}
+.chat-side-head-btn:hover {
+  background: var(--bg-4);
+  color: var(--text-1);
+}
+/* Граница между половинами: тянется, как край панели, — капсула посередине. */
+.chat-side-split {
+  position: relative;
+  cursor: col-resize;
+}
+.chat-side.is-col .chat-side-split {
+  cursor: row-resize;
+}
+.chat-side-split::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 4px;
+  height: 44px;
+  border-radius: 4px;
+  transform: translate(-50%, -50%);
+  background: var(--bg-5);
+  transition:
+    background 0.2s var(--ease),
+    height 0.25s var(--ease);
+}
+.chat-side.is-col .chat-side-split::after {
+  width: 44px;
+  height: 4px;
+}
+.chat-side-split:hover::after,
+body.is-side-resizing .chat-side-split::after {
+  height: 64px;
+  background: var(--accent);
+}
+body.is-side-resizing .chat-side.is-col .chat-side-split::after {
+  width: 64px;
+  height: 4px;
+}
+.chat-side.is-col .chat-side-split:hover::after {
+  width: 64px;
+  height: 4px;
 }
 .chat-side-body[hidden] {
   display: none;
@@ -1681,8 +1769,8 @@ button.dd:hover:not(:disabled),
 }
 .chat-side-body > .browser,
 .chat-side-body > .browser-empty {
-  /* Заголовка над браузером нет — его роль у вкладок; сверху тот же отступ, что по бокам. */
-  margin: var(--s-5) var(--s-5) var(--s-5);
+  /* Сверху — заголовок половины. */
+  margin: 0 var(--s-5) var(--s-5);
 }
 .chat-head-actions {
   flex: 1 1 auto;
