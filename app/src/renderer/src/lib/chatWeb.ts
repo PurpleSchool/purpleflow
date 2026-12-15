@@ -25,6 +25,12 @@ export interface WebTab {
   mobile: boolean;
   /** Ждёт ли агент эту вкладку (он её и открыл). */
   reqId?: string;
+  /**
+   * Пустая вкладка агента, ещё ничего не показавшая: мост открывает её, чтобы pw было к чему подключиться (агент
+   * подключается заранее, если сообщение «про веб»). Панель «Браузер» из-за неё не открываем — только когда агент
+   * перейдёт в ней на адрес.
+   */
+  quiet?: boolean;
 }
 
 export interface ChatWeb {
@@ -94,8 +100,10 @@ export function openTab(chatId: string, url: string, o: { reqId?: string } = {})
     size: null,
     mobile: false,
     reqId: o.reqId,
+    quiet: Boolean(o.reqId) && url === 'about:blank',
   };
-  update(chatId, (c) => ({ ...c, tabs: [...c.tabs, tab], active: key, agentOpened: c.agentOpened + (o.reqId ? 1 : 0) }));
+  const shown = Boolean(o.reqId) && !tab.quiet;
+  update(chatId, (c) => ({ ...c, tabs: [...c.tabs, tab], active: key, agentOpened: c.agentOpened + (shown ? 1 : 0) }));
   tellCore(chatId);
   return key;
 }
@@ -115,7 +123,15 @@ export function closeTab(chatId: string, key: string) {
 export const selectTab = (chatId: string, key: string) => update(chatId, (c) => ({ ...c, active: key }));
 
 export function patchTab(chatId: string, key: string, patch: Partial<WebTab>) {
-  update(chatId, (c) => ({ ...c, tabs: c.tabs.map((t) => (t.key === key ? { ...t, ...patch } : t)) }));
+  update(chatId, (c) => {
+    // Пустая вкладка агента получила адрес — вот теперь агент «открыл страницу»: панель «Браузер» откроется.
+    const woke = c.tabs.some((t) => t.key === key && t.quiet && patch.url);
+    return {
+      ...c,
+      tabs: c.tabs.map((t) => (t.key === key ? { ...t, ...patch, ...(woke ? { quiet: false } : {}) } : t)),
+      agentOpened: c.agentOpened + (woke ? 1 : 0),
+    };
+  });
 }
 
 /** Размеры страницы на выбор в панели: настоящие пиксели, в панели — уменьшенные целиком, если не влезают. */

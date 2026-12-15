@@ -269,6 +269,49 @@ document.title = 'c=' + (document.cookie.includes('sid=abc') ? 1 : 0) + ' ls=' +
   }
 });
 
+test('браузер чата: агент подключился заранее (пустая вкладка моста) — панель не открывается, перешёл на адрес — открывается', async () => {
+  const server = http.createServer((_q, r) => r.writeHead(200, { 'content-type': 'text/html' }).end('<title>Agent</title>'));
+  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+  const port = (server.address() as AddressInfo).port;
+  const box = makeSandbox();
+  const l = await launch(box, { PURPLEFLOW_CHAT_BROWSER: 'on' });
+  try {
+    const page = l.page;
+    await page.getByRole('button', { name: 'Создать', exact: true }).click();
+    await page.getByRole('menuitem', { name: /Чат/ }).click();
+    await page.locator('.chat-compose textarea').fill('Поправь страницу входа');
+    await page.keyboard.press('Enter');
+    await page.locator('.chat-msg.is-assistant').waitFor();
+    const findChat = (dir: string): string | null => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, e.name);
+        if (e.isDirectory()) {
+          const r = findChat(p);
+          if (r) return r;
+        } else if (path.basename(dir) === 'chats' && e.name.endsWith('.json')) return e.name.slice(0, -5);
+      }
+      return null;
+    };
+    const chatId = findChat(box.profile)!;
+    expect(chatId).toBeTruthy();
+    // Так мост открывает вкладку, когда pw агента подключается, а вкладок ещё нет.
+    await l.app.evaluate(({ BrowserWindow }, id) => {
+      BrowserWindow.getAllWindows()[0].webContents.send('chatweb:open', id, 'about:blank', 'req-1');
+    }, chatId);
+    const layer = page.locator('.chatweb-layer webview');
+    await expect(layer).toHaveCount(1);
+    await page.waitForTimeout(500);
+    await expect(page.locator('.chat-side .browser')).toHaveCount(0);
+    // Агент перешёл на страницу — теперь показываем.
+    await layer.evaluate((w: Electron.WebviewTag, url: string) => w.loadURL(url), `http://127.0.0.1:${port}/`);
+    await expect(page.locator('.chat-side .browser')).toHaveCount(1);
+    await expect(page.locator('.chat-side .browser-address input')).toHaveValue(new RegExp(`${port}`));
+  } finally {
+    await quit(l);
+    server.close();
+  }
+});
+
 // С настоящим Playwright CLI (npx скачивает его при первом запуске — долго): PURPLEFLOW_E2E_PW=1.
 test('браузер чата: агент через pw видит и ведёт те же вкладки, что человек', async () => {
   test.skip(!process.env.PURPLEFLOW_E2E_PW, 'нужен Playwright CLI из npx: PURPLEFLOW_E2E_PW=1');
