@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -358,6 +359,32 @@ test(
     assert.deepEqual(events, ['starting', 'ready', 'idle']);
     assert.equal(getPreview(k, 'r').status, 'idle');
     await assert.rejects(fetch(state.url!));
+  },
+);
+
+test(
+  'ручная проверка: перезапуск — тот же порт (адрес, localStorage и вход сохраняются), занят — соседний',
+  { skip: process.platform === 'win32' },
+  async (t) => {
+    const k = previewRun(t, `node -e "require('http').createServer((q,s)=>s.end('ok')).listen(process.env.PORT,'127.0.0.1')"`);
+    t.after(() => stopPreview(k, 'r'));
+    const first = await startPreview(k, 'r');
+    assert.equal(first.status, 'ready');
+    const port = Number(new URL(first.url!).port);
+    await stopPreview(k, 'r');
+    const again = await startPreview(k, 'r');
+    assert.equal(again.url, first.url);
+    await stopPreview(k, 'r');
+    // Порт занял кто-то другой — берём соседний, а запомненным остаётся прежний.
+    const other = net.createServer();
+    await new Promise<void>((r) => other.listen(port, '127.0.0.1', () => r()));
+    t.after(() => other.close());
+    const moved = await startPreview(k, 'r');
+    const next = Number(new URL(moved.url!).port);
+    assert.ok(next > port && next < port + 10, `порт ${next} рядом с ${port}`);
+    await stopPreview(k, 'r');
+    await new Promise<void>((r) => other.close(() => r()));
+    assert.equal((await startPreview(k, 'r')).url, first.url);
   },
 );
 

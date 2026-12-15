@@ -62,7 +62,9 @@ export const getAllChatWebIds = () => [...chats.keys()];
 /** Владелец вкладок — прогон (`run:<id>`: визуальная проверка, самопроверка), а не чат. */
 export const isRunOwner = (owner: string) => owner.startsWith('run:');
 /** Сессия webview: у каждого прогона своя (куки задач не смешиваются), чаты — общая сессия браузера. */
-export const partitionOf = (owner: string) => (isRunOwner(owner) ? `purpleflow-run-${owner.slice(4)}` : 'purpleflow-preview');
+/** Сессия браузера на диске — вход и localStorage сайтов переживают перезапуск (main проверяет это имя). */
+export const PREVIEW_PARTITION = 'persist:purpleflow-preview';
+export const partitionOf = (owner: string) => (isRunOwner(owner) ? `purpleflow-run-${owner.slice(4)}` : PREVIEW_PARTITION);
 export const getChatWeb = (chatId: string): ChatWeb => chats.get(chatId) ?? EMPTY;
 export const useChatWeb = (chatId: string): ChatWeb => useSyncExternalStore(subscribe, () => getChatWeb(chatId));
 export const useAllChatWeb = (): [string, ChatWeb][] => useSyncExternalStore(subscribe, () => all);

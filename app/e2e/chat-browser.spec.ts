@@ -229,6 +229,46 @@ test('браузер чата: набор правок — указал элем
   }
 });
 
+test('браузер чата: куки и localStorage сайтов переживают перезапуск PurpleFlow', async () => {
+  // /login ставит куку на месяц и пишет localStorage; любая страница показывает в заголовке, что сохранилось.
+  const server = http.createServer((req, res) => {
+    const head: Record<string, string> = { 'content-type': 'text/html; charset=utf-8' };
+    if (req.url === '/login') head['set-cookie'] = 'sid=abc; Max-Age=2592000; Path=/';
+    res.writeHead(200, head).end(
+      `<script>if (location.pathname === '/login') localStorage.setItem('token', 't1');
+document.title = 'c=' + (document.cookie.includes('sid=abc') ? 1 : 0) + ' ls=' + (localStorage.getItem('token') || '-');</script>`,
+    );
+  });
+  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+  const port = (server.address() as AddressInfo).port;
+  const box = makeSandbox();
+  const open = async (l: Awaited<ReturnType<typeof launch>>, url: string) => {
+    const page = l.page;
+    await page.getByRole('button', { name: 'Создать', exact: true }).click();
+    await page.getByRole('menuitem', { name: /Чат/ }).click();
+    await page.locator('.chat-compose textarea').fill('Привет');
+    await page.keyboard.press('Enter');
+    await page.locator('.chat-msg.is-assistant').last().waitFor();
+    await page.getByRole('button', { name: 'Браузер', exact: true }).first().click();
+    const side = page.locator('.chat-side');
+    await side.locator('.browser-address input').fill(url);
+    await side.locator('.browser-address input').press('Enter');
+    return page.locator('.chatweb-layer.is-shown webview:not(.is-hidden)');
+  };
+  let l = await launch(box, { PURPLEFLOW_CHAT_BROWSER: 'on' });
+  try {
+    const view = await open(l, `127.0.0.1:${port}/login`);
+    await expect.poll(() => view.evaluate((w: Electron.WebviewTag) => w.getTitle())).toBe('c=1 ls=t1');
+    await quit(l);
+    l = await launch(box, { PURPLEFLOW_CHAT_BROWSER: 'on' });
+    const again = await open(l, `127.0.0.1:${port}/home`);
+    await expect.poll(() => again.evaluate((w: Electron.WebviewTag) => w.getTitle())).toBe('c=1 ls=t1');
+  } finally {
+    await quit(l);
+    server.close();
+  }
+});
+
 // С настоящим Playwright CLI (npx скачивает его при первом запуске — долго): PURPLEFLOW_E2E_PW=1.
 test('браузер чата: агент через pw видит и ведёт те же вкладки, что человек', async () => {
   test.skip(!process.env.PURPLEFLOW_E2E_PW, 'нужен Playwright CLI из npx: PURPLEFLOW_E2E_PW=1');

@@ -1,5 +1,6 @@
 // Ручная проверка: приложение из ветки прогона на свободном порту.
 import fs from 'node:fs';
+import path from 'node:path';
 import type { Kernel } from '../kernel.js';
 import { expandPorts, portEnv, waitForUrl } from '../net.js';
 import { killGroup, run as runProc } from '../proc.js';
@@ -7,6 +8,7 @@ import type { PreviewState, RunFile } from '../types.js';
 import { startChatPreview } from './chat.js';
 import { getProjectConfig } from './projects.js';
 import { workDir } from './repos.js';
+import { writeAtomic } from '../store.js';
 import { copyEnvFiles, ensureOnBranch, prepareApp } from './workspace.js';
 
 export function getPreview(k: Kernel, id: string): PreviewState {
@@ -77,7 +79,10 @@ async function runPreview(k: Kernel, id: string, o: PreviewOptions, isCurrent: (
     if (!isCurrent()) return getPreview(k, id);
     copyEnvFiles(k, run);
   }
-  const { port, url, command } = await expandPorts(appUrl, runCommand);
+  // Порт — тот же, что в прошлый раз у этого проекта (если свободен): тот же адрес — localStorage и вход в браузере на месте.
+  const home = projectPorts(k, repo);
+  const { port, url, command, ports } = await expandPorts(appUrl, runCommand, home);
+  rememberPorts(k, repo, home, ports);
   if (!isCurrent()) return getPreview(k, id);
   const group = `${id}:preview`;
   let output = '';
@@ -152,4 +157,39 @@ export async function stopPreview(k: Kernel, id: string): Promise<void> {
   const stopped = killGroup(`${id}:preview`);
   setPreview(k, id, { status: 'idle' });
   await stopped;
+}
+
+// ——— Постоянные порты проектов ———
+// Запомненный порт — «домашний»: занят (идёт второе приложение того же проекта, чужой сервер) — берём соседний, но
+// домашним остаётся прежний; запоминаем только порты, которых у проекта ещё не было.
+
+const portsFile = (k: Kernel) => path.join(k.opts.dataDir, 'ports.json');
+
+function readPorts(k: Kernel): Record<string, Record<string, number>> {
+  try {
+    const v = JSON.parse(fs.readFileSync(portsFile(k), 'utf8')) as unknown;
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, Record<string, number>>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Запомненные порты проекта: '' — порт приложения, иначе имя из {port:имя}. */
+export function projectPorts(k: Kernel, repo: string): Record<string, number> {
+  const v = readPorts(k)[repo];
+  if (!v || typeof v !== 'object') return {};
+  return Object.fromEntries(Object.entries(v).filter(([, p]) => Number.isInteger(p) && p > 0 && p < 65536));
+}
+
+function rememberPorts(k: Kernel, repo: string, home: Record<string, number>, got: Record<string, number>) {
+  const fresh = Object.entries(got).filter(([name]) => !home[name]);
+  if (!fresh.length) return;
+  const all = readPorts(k);
+  all[repo] = { ...home, ...Object.fromEntries(fresh) };
+  try {
+    fs.mkdirSync(k.opts.dataDir, { recursive: true });
+    writeAtomic(portsFile(k), JSON.stringify(all, null, 2));
+  } catch {
+    /* не запомнили — в следующий раз будет другой порт, не беда */
+  }
 }

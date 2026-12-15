@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { CANCEL_PICK_SCRIPT, PICK_SCRIPT, markScript, type PickedElement } from '../lib/pickElement';
+import { PREVIEW_PARTITION } from '../lib/chatWeb';
 import { PickEditPopover, PickEditsBar, marksFor, usePickEdits, type PickEdit } from './PickEdits';
 import type { PreviewState } from '@purpleflow/core';
 import { Button } from './ui';
@@ -271,7 +272,7 @@ const BrowserTab = forwardRef<
         view.current = el as unknown as WebviewTag | null;
       }}
       src={src}
-      partition="purpleflow-preview"
+      partition={PREVIEW_PARTITION}
       className={`browser-view ${hidden ? 'is-hidden' : ''}`}
     />
   );

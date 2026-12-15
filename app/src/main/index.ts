@@ -646,7 +646,11 @@ handle('dialog:file', async () => {
 });
 // ——— Вкладка «Браузер»: приложение проекта во встроенном webview ———
 
-const PREVIEW_PARTITION = 'purpleflow-preview';
+/**
+ * Сессия браузера чатов и вкладки «Браузер» — на диске (persist:): куки, localStorage и вход на сайты проектов
+ * переживают перезапуск PurpleFlow. Вкладки прогонов (RUN_PARTITION) — в памяти: у каждой задачи своя, копить их незачем.
+ */
+const PREVIEW_PARTITION = 'persist:purpleflow-preview';
 /** Во вкладке «Браузер» открываются сайты по http(s) и пустая новая вкладка; file:, chrome: и прочее — нет. */
 const browsable = (u: string) => isWebUrl(u) || u === 'about:blank';
 /** Вкладки прогона (визуальная проверка, самопроверка) — своя сессия на прогон: куки задач не смешиваются с чатами. */

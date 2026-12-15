@@ -13,24 +13,67 @@ export function portEnv(runCommand: string, port: number): Record<string, string
 /**
  * Подставить свободные порты: {port} — порт приложения, {port:имя} — дополнительные (API, воркер…),
  * у каждого прогона свои — параллельные прогоны не делят один порт и не ходят в чужой API.
+ *
+ * prefer — порты, которые хочется получить снова ('' — порт приложения, иначе имя): тот же порт — тот же адрес,
+ * и у сайта во встроенном браузере сохраняются localStorage и вход. Занят — следующие несколько по порядку, потом любой
+ * свободный. ports — что досталось каждому.
  */
-export async function expandPorts(url: string, command: string): Promise<{ port: number; url: string; command: string }> {
+export async function expandPorts(
+  url: string,
+  command: string,
+  prefer: Record<string, number> = {},
+): Promise<{ port: number; url: string; command: string; ports: Record<string, number> }> {
   const used = new Set<number>();
-  const take = async () => {
+  const ports: Record<string, number> = {};
+  const take = async (name: string) => {
+    const want = prefer[name];
+    if (want && want > 0 && want < 65536) {
+      for (let p = want; p < Math.min(want + PREFER_TRIES, 65536); p++) {
+        if (!used.has(p) && (await portFree(p))) return (used.add(p), (ports[name] = p));
+      }
+    }
     for (let i = 0; i < 20; i++) {
       const p = await freePort();
-      if (!used.has(p)) return (used.add(p), p);
+      if (!used.has(p)) return (used.add(p), (ports[name] = p));
     }
     throw new Error('Не нашлось свободных портов');
   };
-  const port = await take();
+  const port = await take('');
   const named = new Map<string, number>();
   for (const m of `${url} ${command}`.matchAll(/\{port:([a-z0-9_-]+)\}/gi)) {
-    if (!named.has(m[1])) named.set(m[1], await take());
+    if (!named.has(m[1])) named.set(m[1], await take(m[1]));
   }
   const fill = (t: string) =>
     t.replace(/\{port:([a-z0-9_-]+)\}/gi, (_, n: string) => String(named.get(n))).replaceAll('{port}', String(port));
-  return { port, url: fill(url), command: fill(command) };
+  return { port, url: fill(url), command: fill(command), ports };
+}
+
+/** Сколько портов подряд пробуем от желаемого, прежде чем взять любой свободный. */
+const PREFER_TRIES = 10;
+
+/**
+ * Свободен ли порт: на нём никто не слушает (ни IPv4, ни IPv6 localhost) и его можно занять. Одной пробы listen мало:
+ * на macOS сервер на 0.0.0.0 не мешает занять тот же порт на 127.0.0.1.
+ */
+export async function portFree(port: number): Promise<boolean> {
+  const answers = (host: string) =>
+    new Promise<boolean>((resolve) => {
+      const sock = net.connect({ host, port });
+      const done = (v: boolean) => {
+        sock.destroy();
+        resolve(v);
+      };
+      sock.setTimeout(300, () => done(false));
+      sock.once('connect', () => done(true));
+      sock.once('error', () => done(false));
+    });
+  if ((await answers('127.0.0.1')) || (await answers('::1'))) return false;
+  return new Promise((resolve) => {
+    const srv = net.createServer();
+    srv.unref();
+    srv.once('error', () => resolve(false));
+    srv.listen(port, '127.0.0.1', () => srv.close(() => resolve(true)));
+  });
 }
 
 /** Свободный TCP-порт на localhost. */
