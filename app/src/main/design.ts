@@ -557,6 +557,34 @@ function renderInWindow(req: {
 
 type Content = { type: 'image'; data: string; mimeType: string } | { type: 'text'; text: string };
 
+// ——— Снимки сверки в истории чата ———
+// Картинку «макет | страница | отличия» агент получает в ответе, а в чат она не попадает: ответ инструмента в истории —
+// только текст. Поэтому сохраняем её файлом и пишем строку «Снимок сверки «подпись»: путь» первой в ответе — окно чата
+// находит её в выводе шага и показывает картинку прямо в ответе, и после перезапуска тоже.
+
+/** Папка снимков сверки; окно читает картинки только из неё (media:fetch). */
+export const checkShotsDir = () => path.join(app.getPath('userData'), 'design-checks');
+
+/** Снимки старше этого удаляем при следующей сверке: каждый — несколько мегабайт. */
+const SHOT_TTL = 90 * 24 * 3600_000;
+
+function saveCheckShot(data: Uint8Array, caption: string): string | null {
+  try {
+    const dir = checkShotsDir();
+    fs.mkdirSync(dir, { recursive: true });
+    const now = Date.now();
+    for (const f of fs.readdirSync(dir)) {
+      const st = fs.statSync(path.join(dir, f), { throwIfNoEntry: false });
+      if (st && now - st.mtimeMs > SHOT_TTL) fs.rmSync(path.join(dir, f), { force: true });
+    }
+    const file = path.join(dir, `${new Date(now).toISOString().slice(0, 10)}-${crypto.randomUUID().slice(0, 8)}.png`);
+    fs.writeFileSync(file, data);
+    return `Снимок сверки «${caption.replace(/[«»\n]/g, ' ').trim()}»: ${file}`;
+  } catch {
+    return null;
+  }
+}
+
 /** Ответ сверки текстом и картинкой «макет | страница | отличия» — для design_compare и design_check. */
 function compareContent(r: Extract<RenderResult, { ok: true }>, shot: boolean): Content[] {
   const i = r.info as {
@@ -606,6 +634,9 @@ function compareContent(r: Extract<RenderResult, { ok: true }>, shot: boolean): 
   out.push({ type: 'text', text: lines.join('\n') });
   return out;
 }
+
+/** Доля отличий для подписи снимка. */
+const mismatchOf = (r: Extract<RenderResult, { ok: true }>) => `отличия ${(r.info as { mismatch?: number }).mismatch ?? '?'}%`;
 
 /** Самая высокая страница, которую снимаем целиком (в CSS-пикселях). */
 const PAGE_MAX_H = 12000;
@@ -1631,7 +1662,9 @@ async function callTool(ctx: Ctx, name: string, args: Json) {
       }
       const r = await renderInWindow({ file: ctx.file, path: String(args.path), scale: 1, format: 'png', compare: shot, elements });
       if (!r.ok) return text(r.error, true);
-      return { content: compareContent(r, Boolean(shot)) };
+      const parts = compareContent(r, Boolean(shot));
+      const line = shot ? saveCheckShot(r.data, `${String(args.path)} · ${mismatchOf(r)}`) : null;
+      return { content: line ? [{ type: 'text', text: line }, ...parts] : parts };
     }
     case 'design_check': {
       // Страница по адресу против фреймов: сама откроет её в ширину каждого фрейма, снимет целиком, соберёт элементы
@@ -1643,6 +1676,7 @@ async function callTool(ctx: Ctx, name: string, args: Json) {
         return text('Нужны path (фрейм) и url (страница) — или checks: [{path, url}]', true);
       if (list.length > 4) return text('Не больше 4 сверок за вызов', true);
       const content: Content[] = [];
+      const shots: string[] = [];
       for (const c of list) {
         if (!/^https?:\/\//i.test(c.url)) return text(`url — адрес страницы http(s): ${c.url}`, true);
         const size = await renderInWindow({ file: ctx.file, path: c.path, scale: 1, format: 'png', code: 'css' });
@@ -1668,8 +1702,11 @@ async function callTool(ctx: Ctx, name: string, args: Json) {
         const t = parts.find((x): x is { type: 'text'; text: string } => x.type === 'text');
         if (t) t.text = `${head}\n${t.text}`;
         content.push(...parts);
+        const line = saveCheckShot(r.data, `${c.path} · ${size.width}px · ${mismatchOf(r)}`);
+        if (line) shots.push(line);
       }
-      return { content };
+      // Строки снимков — первыми: в историю чата уходит только начало ответа.
+      return { content: shots.length ? [{ type: 'text', text: shots.join('\n') }, ...content] : content };
     }
     case 'design_themes': {
       const v = args.value;

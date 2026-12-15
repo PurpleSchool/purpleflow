@@ -1202,6 +1202,23 @@ test('вёрстка по макету: @макет в обычном чате �
     await expect(answer).toContainText('нет на странице 0');
     await expect(answer).toContainText(/пиксели [0-1]\.\d \| картинка=true/);
     await expect(answer).toContainText('картинка=true');
+    await expect(answer).toContainText('снимок=true');
+    // Снимок сверки «макет | страница | отличия» — прямо в ответе, из файла; увеличивается по клику.
+    const shot = answer.locator('.chat-gen-card.is-check');
+    await expect(shot).toHaveCount(1);
+    await expect(shot.locator('img')).toBeVisible();
+    await expect(shot.locator('figcaption')).toContainText(/Сверка с макетом: home1 · 800px · отличия [\d.]+%/);
+    const png = await shot.locator('img').evaluate((i: HTMLImageElement) => i.naturalWidth);
+    expect(png).toBeGreaterThan(800);
+    await shot.locator('.chat-gen-img').click();
+    await expect(page.locator('.lightbox img')).toBeVisible();
+    await page.keyboard.press('Escape');
+    // Чужой файл по пути окно не прочитает — только снимки из папки сверок.
+    expect(
+      await page.evaluate(() =>
+        (window as unknown as { purpleflow: { mediaFetch: (u: string) => Promise<unknown> } }).purpleflow.mediaFetch('/etc/hosts'),
+      ),
+    ).toBeNull();
     // Токены и ассеты — в проекте; макет не тронут.
     expect(fs.readFileSync(path.join(box.repo, 'src', 'tokens.css'), 'utf8')).toContain('--brand: #8A74EE;');
     expect(fs.readdirSync(path.join(box.repo, 'assets'))).toEqual(['кнопка.png']);

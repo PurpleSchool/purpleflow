@@ -12,9 +12,24 @@ const MEDIA_CALL = /^purpleschool · (generate_image|get_image_task)\b/;
 /** Промпт из строки вызова: «purpleschool · generate_image <первая строка промпта>». */
 const promptOf = (t: ChatToolPart) => (t.text.startsWith(GENERATE) ? t.text.slice(GENERATE.length).trim() : '');
 
+/** Сверка страницы с макетом (MCP дизайна, у второго и третьего макета — purpleflow-design-2…). */
+const CHECK_CALL = /^purpleflow-design(-\d+)? · design_(check|compare)\b/;
+
+/** Снимки сверки из ответа инструмента: main пишет их первыми строками — «Снимок сверки «подпись»: путь». */
+export function checkShots(items: ChatToolPart[]): { file: string; caption: string }[] {
+  const out: { file: string; caption: string }[] = [];
+  for (const t of items) {
+    if (!CHECK_CALL.test(t.text) || t.status === 'error' || !t.output) continue;
+    for (const m of t.output.matchAll(/^Снимок сверки «(.*)»: (.+\.png)$/gm))
+      if (!out.some((s) => s.file === m[2])) out.push({ caption: m[1], file: m[2] });
+  }
+  return out;
+}
+
 export function GeneratedMedia({ items }: { items: ChatToolPart[] }) {
+  const shots = checkShots(items);
   const calls = items.filter((t) => MEDIA_CALL.test(t.text));
-  if (!calls.length) return null;
+  if (!calls.length && !shots.length) return null;
   // Подпись картинки — промпт последнего generate_image до неё (get_image_task своего промпта не знает).
   const shown: { url: string; prompt: string }[] = [];
   let prompt = '';
@@ -23,9 +38,12 @@ export function GeneratedMedia({ items }: { items: ChatToolPart[] }) {
     for (const url of t.images ?? []) if (!shown.some((s) => s.url === url)) shown.push({ url, prompt });
   }
   const drawing = calls.filter((t) => t.text.startsWith(GENERATE) && t.status === 'running');
-  if (!shown.length && !drawing.length) return null;
+  if (!shown.length && !drawing.length && !shots.length) return null;
   return (
     <div className="chat-gen">
+      {shots.map((s) => (
+        <GenImage key={s.file} url={s.file} prompt={`Сверка с макетом: ${s.caption}`} local />
+      ))}
       {shown.map((s) => (
         <GenImage key={s.url} url={s.url} prompt={s.prompt} />
       ))}
@@ -42,7 +60,8 @@ export function GeneratedMedia({ items }: { items: ChatToolPart[] }) {
   );
 }
 
-function GenImage({ url, prompt }: { url: string; prompt: string }) {
+/** local — снимок сверки с этой машины: «Открыть в браузере» и «Оригинал» ему не нужны. */
+function GenImage({ url, prompt, local = false, check = local }: { url: string; prompt: string; local?: boolean; check?: boolean }) {
   const [media, setMedia] = useState<{ src: string; mime: string; data: Uint8Array } | null>(null);
   const [failed, setFailed] = useState(false);
   const [zoom, setZoom] = useState(false);
@@ -63,12 +82,12 @@ function GenImage({ url, prompt }: { url: string; prompt: string }) {
   }, [url]);
   const save = async () => {
     if (!media) return;
-    const path = await bridge.mediaSave(media.data, fileName(prompt, media.mime));
+    const path = await bridge.mediaSave(media.data, check ? 'design-check.png' : fileName(prompt, media.mime));
     if (path) setSaved(path);
   };
   const alt = prompt || 'Картинка от агента';
   return (
-    <figure className={`chat-gen-card ${media ? '' : 'is-loading'}`}>
+    <figure className={`chat-gen-card ${media ? '' : 'is-loading'} ${check ? 'is-check' : ''}`}>
       <div className="chat-gen-frame">
         {media ? (
           <button type="button" className="chat-gen-img" onClick={() => setZoom(true)} title="Увеличить">
@@ -77,10 +96,12 @@ function GenImage({ url, prompt }: { url: string; prompt: string }) {
         ) : failed ? (
           <>
             <ImageOff size={20} />
-            <span>Не удалось загрузить картинку</span>
-            <button type="button" className="link" onClick={() => void window.open(url, '_blank')}>
-              Открыть в браузере
-            </button>
+            <span>{local ? 'Снимок сверки не найден — его могли удалить' : 'Не удалось загрузить картинку'}</span>
+            {!local && (
+              <button type="button" className="link" onClick={() => void window.open(url, '_blank')}>
+                Открыть в браузере
+              </button>
+            )}
           </>
         ) : (
           <span className="spinner" />
@@ -97,7 +118,9 @@ function GenImage({ url, prompt }: { url: string; prompt: string }) {
         )}
       </div>
       {saved ? <figcaption className="chat-gen-saved">Сохранено: {saved}</figcaption> : prompt && <figcaption>{prompt}</figcaption>}
-      {zoom && media && <Lightbox src={media.src} alt={alt} onClose={() => setZoom(false)} onSave={() => void save()} url={url} />}
+      {zoom && media && (
+        <Lightbox src={media.src} alt={alt} onClose={() => setZoom(false)} onSave={() => void save()} url={local ? undefined : url} />
+      )}
     </figure>
   );
 }

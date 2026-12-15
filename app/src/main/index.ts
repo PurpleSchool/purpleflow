@@ -32,7 +32,7 @@ import { isSamePage, isWebUrl } from '../shared/urls';
 import type { UpdateState } from '../shared/update';
 import { errorReportingActive, initErrorReporting } from './error-reporting';
 import { chatWebBridge, registerChatTab, startChatWeb } from './chatweb';
-import { designBridge, persistDrafts, registerDesignIpc, startDesignMcp } from './design';
+import { checkShotsDir, designBridge, persistDrafts, registerDesignIpc, startDesignMcp } from './design';
 import { flushCanvases, registerCanvasIpc } from './canvas';
 import { registerCanvasMcp } from './canvasMcp';
 import { closeProtos, registerProto } from './proto';
@@ -543,7 +543,17 @@ handle('account:claimInitialBalance', async () => {
 handle('account:trialModels', () => account.trialModels());
 handle('account:mediaModels', () => mediaModels());
 handle('account:paidBalance', () => account.paidBalance());
-handle('media:fetch', (_e, url: string) => (typeof url === 'string' ? fetchMedia(url) : null));
+/** Снимок сверки с макетом для истории чата: только .png из папки снимков (путь пришёл из вывода инструмента). */
+async function checkShot(file: string): Promise<{ mime: string; data: Uint8Array } | null> {
+  const f = path.resolve(file);
+  if (path.dirname(f) !== checkShotsDir() || !/^[\w-]+\.png$/.test(path.basename(f))) return null;
+  try {
+    return { mime: 'image/png', data: new Uint8Array(await fs.promises.readFile(f)) };
+  } catch {
+    return null;
+  }
+}
+handle('media:fetch', (_e, url: string) => (typeof url !== 'string' ? null : path.isAbsolute(url) ? checkShot(url) : fetchMedia(url)));
 // Картинка из чата — в файл: человек выбирает, куда сохранить (по умолчанию «Загрузки»). Пишем только то, что он выбрал.
 handle('media:save', async (_e, o: { data: Uint8Array; name: string }) => {
   if (!(o?.data instanceof Uint8Array) || typeof o.name !== 'string') return null;

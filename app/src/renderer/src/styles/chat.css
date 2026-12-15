@@ -3160,6 +3160,13 @@ body.is-side-resizing webview {
   color: var(--text-3);
   font-size: var(--fs-12);
 }
+/* Снимок сверки «макет | страница | отличия» — три колонки рядом: шире обычной картинки, подпись целиком. */
+.chat-gen-card.is-check {
+  width: min(100%, 760px);
+}
+.chat-gen-card.is-check figcaption {
+  -webkit-line-clamp: 3;
+}
 .chat-gen-img {
   display: block;
   width: 100%;

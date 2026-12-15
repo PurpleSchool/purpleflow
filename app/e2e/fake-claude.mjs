@@ -687,7 +687,37 @@ if (/ВЕРСТКА/.test(prompt)) {
   const pageUrl = `http://127.0.0.1:${srv.address().port}/`;
   const chk = await call('design_check', { checks: [{ path: 'home1', url: pageUrl }] });
   srv.close();
-  const chkText = chk.find((c) => c.type === 'text')?.text ?? '';
+  // Строки «Снимок сверки» — первыми; дальше отчёт.
+  const chkText = chk
+    .filter((c) => c.type === 'text')
+    .map((c) => c.text)
+    .join('\n')
+    .split('\n')
+    .filter((l) => !l.startsWith('Снимок сверки'))
+    .join('\n');
+  // Вызов — шагом в ответе, как у настоящего claude: текст ответа инструмента идёт в историю.
+  say({
+    type: 'assistant',
+    message: {
+      content: [{ type: 'tool_use', id: 'chk1', name: 'mcp__purpleflow-design__design_check', input: { path: 'home1', url: pageUrl } }],
+    },
+  });
+  say({
+    type: 'user',
+    message: {
+      content: [
+        {
+          type: 'tool_result',
+          tool_use_id: 'chk1',
+          content: chk.map((c) =>
+            c.type === 'text'
+              ? { type: 'text', text: c.text }
+              : { type: 'image', source: { type: 'base64', media_type: c.mimeType, data: c.data } },
+          ),
+        },
+      ],
+    },
+  });
   reply(
     [
       `Инструменты: ${tools.includes('design_set') ? 'есть правка' : 'только чтение'}, code=${tools.includes('design_code')} exec=${tools.includes('design_execute')} tree=${tools.includes('design_tree')} compare=${tools.includes('design_compare')} всего=${tools.length}`,
@@ -695,7 +725,7 @@ if (/ВЕРСТКА/.test(prompt)) {
       `Токены: ${tokens}`,
       `Ассеты: ${assets.split('\n')[0]}`,
       `Правка: ${set}`,
-      `Сверка: ${cmp.find((c) => c.type === 'text')?.text.split('\n')[0] ?? 'нет'} картинка=${cmp.some((c) => c.type === 'image')}`,
+      `Сверка: ${cmp.find((c) => c.type === 'text' && !c.text.startsWith('Снимок сверки'))?.text.split('\n')[0] ?? 'нет'} картинка=${cmp.some((c) => c.type === 'image')} снимок=${cmp[0]?.text?.startsWith('Снимок сверки «home1 · отличия') ?? false}`,
       `Элементы: ${els.find((c) => c.type === 'text')?.text.split('\n')[0] ?? 'нет'}`,
       `Проверка: ${chkText.split('\n')[0].replace(pageUrl, 'URL')} | ${chkText.split('\n').find((l) => l.startsWith('По элементам')) ?? 'нет'} | пиксели ${/Отличается ([\d.]+)%/.exec(chkText)?.[1] ?? '?'} | картинка=${chk.some((c) => c.type === 'image')} | ${chkText.split('\n').find((l) => l.startsWith('- «')) ?? 'без расхождений'}`,
     ].join('\n'),
