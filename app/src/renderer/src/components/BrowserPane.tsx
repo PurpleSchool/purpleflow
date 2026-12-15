@@ -15,7 +15,8 @@ import {
   TriangleAlert,
   X,
 } from 'lucide-react';
-import { CANCEL_PICK_SCRIPT, PICK_SCRIPT, type PickedElement } from '../lib/pickElement';
+import { CANCEL_PICK_SCRIPT, PICK_SCRIPT, markScript, type PickedElement } from '../lib/pickElement';
+import { PickEditPopover, PickEditsBar, marksFor, usePickEdits, type PickEdit } from './PickEdits';
 import type { PreviewState } from '@purpleflow/core';
 import { Button } from './ui';
 import { onCoreEvent } from '../lib/store';
@@ -156,6 +157,8 @@ interface TabHandle {
   pick(): Promise<PickedElement | null>;
   cancelPick(): void;
   devtools(): void;
+  run(js: string): void;
+  el(): HTMLElement | null;
 }
 
 /** Одна вкладка браузера: свой webview со своей историей; неактивная остаётся жить, просто скрыта. */
@@ -205,6 +208,8 @@ const BrowserTab = forwardRef<
     },
     cancelPick: () => call((w) => void w.executeJavaScript(CANCEL_PICK_SCRIPT).catch(() => {})),
     devtools: () => call((w) => (w.isDevToolsOpened() ? w.closeDevTools() : w.openDevTools())),
+    run: (js) => call((w) => void w.executeJavaScript(js).catch(() => {})),
+    el: () => view.current as unknown as HTMLElement | null,
   }));
   useEffect(() => {
     const w = view.current;
@@ -292,6 +297,8 @@ export function BrowserPane({
   manual = false,
   intro,
   onPick,
+  editsScope = 'browser',
+  onSendEdits,
 }: {
   preview: ReturnType<typeof usePreview>;
   canRun: boolean;
@@ -300,6 +307,10 @@ export function BrowserPane({
   intro?: string;
   /** Есть — в панели кнопка «Указать элемент»: выбранный на странице элемент уходит сюда (в поле ввода чата). */
   onPick?: (el: PickedElement) => void;
+  /** Набор правок (см. PickEdits): есть — указанные элементы копятся под страницей, а не уходят по одному в onPick. */
+  onSendEdits?: (edits: PickEdit[]) => Promise<boolean>;
+  /** Чей набор правок: у каждого чата свой. */
+  editsScope?: string;
 }) {
   const { error, start, stop: stopApp } = preview;
   const [typed, setTyped] = useState('localhost:3000');
@@ -374,14 +385,29 @@ export function BrowserPane({
 
   // Выбор элемента: скрипт в странице подсвечивает элемент под курсором и отдаёт описание по клику.
   const [picking, setPicking] = useState(false);
+  const edits = usePickEdits(editsScope);
+  /** Элемент выбран, правка к нему ещё пишется — окно у элемента. */
+  const [editing, setEditing] = useState<PickedElement | null>(null);
+  const canPick = Boolean(onPick || onSendEdits);
+  // Отметки правок на странице: номер у каждого выбранного элемента — те же, что в списке под страницей.
+  useEffect(() => {
+    if (!onSendEdits || !cur || cur.loading) return;
+    h()?.run(markScript(marksFor(edits.edits, cur.address, editing)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [edits.edits, editing, cur?.id, cur?.address, cur?.loading]);
+  // Ушли на другую вкладку или страницу — недописанная правка к элементу оттуда больше не к месту.
+  useEffect(() => setEditing(null), [cur?.id, cur?.address]);
   const togglePick = async () => {
     const tab = h();
-    if (!tab || !onPick) return;
+    if (!tab || !canPick) return;
     if (picking) return tab.cancelPick();
     setPicking(true);
     try {
       const el = await tab.pick();
-      if (el) onPick(el);
+      if (el) {
+        if (onSendEdits) setEditing(el);
+        else onPick?.(el);
+      }
     } catch {
       // Страница ушла на другой адрес посреди выбора — просто выходим из режима.
     } finally {
@@ -529,7 +555,7 @@ export function BrowserPane({
             placeholder="Адрес или поиск"
           />
         </form>
-        {onPick && (
+        {canPick && (
           <Button
             tone="quiet"
             className={`browser-pick ${picking ? 'is-on' : ''}`}
@@ -572,7 +598,13 @@ export function BrowserPane({
         )}
       </div>
       {cur?.error && <p className="browser-error browser-load-error">{cur.error}</p>}
-      {picking && <p className="browser-pick-hint">Наведите на элемент и нажмите — описание попадёт в чат. Esc — отмена.</p>}
+      {picking && (
+        <p className="browser-pick-hint">
+          {onSendEdits
+            ? 'Наведите на элемент и нажмите — рядом с ним откроется поле для правки. Esc — хватит.'
+            : 'Наведите на элемент и нажмите — описание попадёт в чат. Esc — отмена.'}
+        </p>
+      )}
       <div className={`browser-stage ${mobile ? 'is-mobile' : ''}`}>
         {tabs.map((t) => (
           <BrowserTab
@@ -588,6 +620,22 @@ export function BrowserPane({
           />
         ))}
       </div>
+      {onSendEdits && <PickEditsBar scope={editsScope} onSend={onSendEdits} />}
+      {onSendEdits && editing && (
+        <PickEditPopover
+          key={editing.selector + editing.url}
+          el={editing}
+          view={h()?.el() ?? null}
+          n={edits.edits.length + 1}
+          onAdd={(note) => {
+            edits.add(editing, note);
+            setEditing(null);
+            // Сразу — выбор следующего элемента: указал, написал, указал, написал. Esc на странице — хватит.
+            void togglePick();
+          }}
+          onCancel={() => setEditing(null)}
+        />
+      )}
     </div>
   );
 }

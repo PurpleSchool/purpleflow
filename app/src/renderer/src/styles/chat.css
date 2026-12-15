@@ -1175,6 +1175,14 @@ input.chat-title:focus {
   background: rgba(255, 255, 255, 0.12);
   line-height: 1.55;
 }
+/* Элемент страницы или блок макета — одним тегом, не разламывается на строки. */
+.msg-chip.is-pick {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
 .chat-compose textarea::placeholder {
   color: var(--text-4);
 }
@@ -3272,9 +3280,9 @@ body.is-side-resizing webview {
   color: transparent;
   background-color: var(--text-2);
   -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><path d='M12.03 12.03a.5.5 0 0 1 .65-.65l8.97 3.6a.5.5 0 0 1-.04.95l-3.43.97a1 1 0 0 0-.7.7l-.97 3.43a.5.5 0 0 1-.95.04z'/><path d='M5 3a2 2 0 0 0-2 2'/><path d='M19 3a2 2 0 0 1 2 2'/><path d='M5 21a2 2 0 0 1-2-2'/><path d='M9 3h1'/><path d='M9 21h2'/><path d='M14 3h1'/><path d='M3 9v1'/><path d='M21 9v2'/><path d='M3 14v1'/></svg>")
-    center / 0.95em no-repeat;
+    center / contain no-repeat;
   mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><path d='M12.03 12.03a.5.5 0 0 1 .65-.65l8.97 3.6a.5.5 0 0 1-.04.95l-3.43.97a1 1 0 0 0-.7.7l-.97 3.43a.5.5 0 0 1-.95.04z'/><path d='M5 3a2 2 0 0 0-2 2'/><path d='M19 3a2 2 0 0 1 2 2'/><path d='M5 21a2 2 0 0 1-2-2'/><path d='M9 3h1'/><path d='M9 21h2'/><path d='M14 3h1'/><path d='M3 9v1'/><path d='M21 9v2'/><path d='M3 14v1'/></svg>")
-    center / 0.95em no-repeat;
+    center / contain no-repeat;
 }
 
 /* «Создать» — таблетка с текстом, как «Правки» и модель, а не значок вложения; отделена разделителем. */

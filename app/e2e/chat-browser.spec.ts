@@ -116,6 +116,119 @@ test('браузер чата: вкладки — настоящие webview, ж
   }
 });
 
+test('браузер чата: набор правок — указал элемент, написал правку, ещё один — и всё агенту одним сообщением', async () => {
+  const server = http.createServer((_req, res) =>
+    res
+      .writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+      .end(
+        `<title>Shop</title><body style="padding:40px"><h1>Лучшие курсы по программированию</h1><button class="buy" style="padding:12px">Купить курс</button></body>`,
+      ),
+  );
+  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+  const port = (server.address() as AddressInfo).port;
+  const box = makeSandbox();
+  const l = await launch(box, { PURPLEFLOW_CHAT_BROWSER: 'on' });
+  try {
+    const page = l.page;
+    await page.getByRole('button', { name: 'Создать', exact: true }).click();
+    await page.getByRole('menuitem', { name: /Чат/ }).click();
+    await page.locator('.chat-compose textarea').fill('Привет');
+    await page.keyboard.press('Enter');
+    await page.locator('.chat-msg.is-assistant').waitFor();
+    await page.getByRole('button', { name: 'Браузер', exact: true }).first().click();
+    const side = page.locator('.chat-side');
+    await side.locator('.browser-address input').fill(`127.0.0.1:${port}/`);
+    await side.locator('.browser-address input').press('Enter');
+    const view = page.locator('.chatweb-layer.is-shown webview:not(.is-hidden)');
+    await expect.poll(() => view.evaluate((w: Electron.WebviewTag) => w.getTitle())).toBe('Shop');
+    // Набранное в поле чата набор правок не трогает.
+    await page.locator('.chat-compose textarea').fill('черновик');
+
+    const pick = async (sel: string) => {
+      await expect(side.locator('.browser-pick-hint')).toHaveCount(1);
+      // Подсказка — сразу, а скрипт выбора в странице подключается чуть позже.
+      await expect.poll(() => view.evaluate((w: Electron.WebviewTag) => w.executeJavaScript('Boolean(window.__pfPick)'))).toBe(true);
+      const at = await view.evaluate(
+        (w: Electron.WebviewTag, s: string) =>
+          w.executeJavaScript(
+            `(() => { const r = document.querySelector(${JSON.stringify(s)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`,
+          ) as Promise<{ x: number; y: number }>,
+        sel,
+      );
+      // Мышь — прямо в страницу: клик мышью окна до гостевой страницы webview в тесте доходит не всегда.
+      await view.evaluate(async (w: Electron.WebviewTag, p: { x: number; y: number }) => {
+        const x = Math.round(p.x);
+        const y = Math.round(p.y);
+        w.sendInputEvent({ type: 'mouseMove', x, y });
+        await new Promise((r) => setTimeout(r, 50));
+        w.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 });
+        w.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 });
+      }, at);
+    };
+    await side.getByRole('button', { name: 'Указать элемент' }).click();
+    await pick('h1');
+    // У элемента — окно правки, как замечание к строке в ревью; курсор сразу в нём.
+    const pop = page.getByRole('dialog', { name: 'Правка элемента' });
+    await expect(pop.locator('.msg-chip')).toHaveText(/Заголовок «Лучшие курсы по…»/);
+    const h1 = await view.evaluate((w: Electron.WebviewTag) =>
+      w.executeJavaScript('document.querySelector("h1").getBoundingClientRect().bottom'),
+    );
+    const vb = (await view.boundingBox())!;
+    // Окно «всплывает» — ждём, пока встанет на место: сразу под элементом.
+    await expect.poll(async () => Math.abs((await pop.boundingBox())!.y - (vb.y + h1 + 8))).toBeLessThan(4);
+    await expect(pop.getByLabel('Что поменять')).toBeFocused();
+    await page.keyboard.type('сделай крупнее');
+    // Enter — правка добавлена, и сразу выбор следующего элемента.
+    await page.keyboard.press('Enter');
+    await expect(pop).toHaveCount(0);
+    await pick('button');
+    await expect(pop.locator('.msg-chip')).toHaveText(/Кнопка «Купить курс»/);
+    await expect(pop.getByLabel('Что поменять')).toBeFocused();
+    await page.keyboard.type('сделай зелёной');
+    await page.keyboard.press('Enter');
+    // Снова идёт выбор; кнопка «Указать элемент» его выключает.
+    await expect.poll(() => view.evaluate((w: Electron.WebviewTag) => w.executeJavaScript('Boolean(window.__pfPick)'))).toBe(true);
+    await side.getByRole('button', { name: 'Указать элемент' }).click();
+    await expect(side.locator('.browser-pick-hint')).toHaveCount(0);
+    // Выбранные элементы отмечены на странице номерами.
+    await expect
+      .poll(() => view.evaluate((w: Electron.WebviewTag) => w.executeJavaScript('document.querySelectorAll("body > *").length')))
+      .toBeGreaterThan(0);
+    await expect.poll(() => view.evaluate((w: Electron.WebviewTag) => w.executeJavaScript('Boolean(window.__pfMarks)'))).toBe(true);
+
+    // Внизу — только счётчик и «Отправить»; список — по «Показать», правку там можно поправить.
+    const tray = side.getByRole('region', { name: 'Набор правок' });
+    await expect(tray.locator('.pick-edits-count')).toHaveText('2');
+    await expect(tray.locator('li')).toHaveCount(0);
+    await tray.getByRole('button', { name: /Показать/ }).click();
+    await expect(tray.locator('.msg-chip')).toHaveText([/Заголовок «Лучшие курсы по…»/, /Кнопка «Купить курс»/]);
+    await expect(tray.getByLabel('Правка 2')).toHaveValue('сделай зелёной');
+
+    await tray.getByRole('button', { name: 'Отправить', exact: true }).click();
+    await expect(tray).toHaveCount(0);
+    const msg = page.locator('.chat-msg.is-user').last();
+    await expect(msg).toContainText('Правки на странице:');
+    await expect(msg.locator('.msg-chip.is-pick')).toHaveText([/Заголовок «Лучшие курсы по…»/, /Кнопка «Купить курс»/]);
+    await expect(page.locator('.chat-compose textarea')).toHaveValue('черновик');
+    // Агенту — правки и полные описания элементов.
+    await expect
+      .poll(
+        () =>
+          box
+            .calls()
+            .map((c) => c.prompt)
+            .find((p) => p.includes('Правки на странице')) ?? '',
+      )
+      .toMatch(
+        /1\. ⌖Заголовок «Лучшие курсы по…» — сделай крупнее[\s\S]*2\. ⌖Кнопка «Купить курс» — сделай зелёной[\s\S]*селектор: button\.buy/,
+      );
+    await expect.poll(() => view.evaluate((w: Electron.WebviewTag) => w.executeJavaScript('Boolean(window.__pfMarks)'))).toBe(false);
+  } finally {
+    await quit(l);
+    server.close();
+  }
+});
+
 // С настоящим Playwright CLI (npx скачивает его при первом запуске — долго): PURPLEFLOW_E2E_PW=1.
 test('браузер чата: агент через pw видит и ведёт те же вкладки, что человек', async () => {
   test.skip(!process.env.PURPLEFLOW_E2E_PW, 'нужен Playwright CLI из npx: PURPLEFLOW_E2E_PW=1');

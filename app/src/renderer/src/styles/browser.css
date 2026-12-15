@@ -509,3 +509,169 @@
   font-size: var(--fs-13);
   line-height: 1.5;
 }
+
+/* Набор правок: окно правки у выбранного элемента — как замечание к строке в ревью кода, но над страницей. */
+.pick-edit-pop.composer.is-open {
+  position: fixed;
+  z-index: 40;
+  /* Над страницей сайта (часто белой) — непрозрачный фон темы, а не полупрозрачный панели; и без «всплытия»: окно
+     стоит ровно у элемента. */
+  background: linear-gradient(var(--bg-2), var(--bg-2)), var(--theme-bg);
+  box-shadow:
+    inset 0 0 0 1px var(--line-on),
+    0 12px 40px rgba(0, 0, 0, 0.45);
+  animation: none;
+}
+.pick-edit-pop .composer-head {
+  min-width: 0;
+}
+.pick-edit-pop .msg-chip {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-1);
+}
+.pick-edit-pop .composer-actions {
+  align-items: center;
+}
+.pick-edit-hint {
+  margin-right: auto;
+  font-size: var(--fs-12);
+  color: var(--text-3);
+}
+
+/* Под страницей — одна строка: «Правки N», «Показать», «Отправить»; список раскрывается над ней. */
+.pick-edits {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  max-height: 45%;
+  border-top: 1px solid var(--line-2);
+}
+.pick-edits-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-2) var(--s-3);
+}
+.pick-edits-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: auto;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-12);
+  cursor: pointer;
+}
+.pick-edits-toggle:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-1);
+}
+.pick-edits-toggle strong {
+  font-weight: 600;
+  color: var(--text-1);
+}
+.pick-edits-count {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--accent-wash);
+  color: var(--accent-hi);
+  font-weight: 600;
+  text-align: center;
+}
+.pick-edits-more {
+  color: var(--text-3);
+}
+.pick-edits-clear {
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text-3);
+  font: inherit;
+  font-size: var(--fs-12);
+  cursor: pointer;
+}
+.pick-edits-clear:hover {
+  color: var(--text-1);
+  background: rgba(255, 255, 255, 0.06);
+}
+.pick-edits-list {
+  margin: 0;
+  padding: var(--s-2) var(--s-3) 0;
+  list-style: none;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.pick-edits-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 4px 4px 6px;
+  border-radius: 8px;
+  font-size: var(--fs-13);
+}
+.pick-edits-list li:focus-within {
+  background: rgba(255, 255, 255, 0.04);
+}
+.pick-edits-n {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+.pick-edits-list .msg-chip {
+  flex: 0 1 auto;
+  max-width: 45%;
+  color: var(--text-1);
+}
+.pick-edits-list input {
+  flex: 1;
+  min-width: 80px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-1);
+  font: inherit;
+  outline: none;
+}
+.pick-edits-list input:focus {
+  border-color: var(--accent);
+}
+.pick-edits-list input::placeholder {
+  color: var(--text-4);
+}
+.pick-edits-remove {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-3);
+  cursor: pointer;
+}
+.pick-edits-remove:hover {
+  color: var(--text-1);
+  background: rgba(255, 255, 255, 0.06);
+}

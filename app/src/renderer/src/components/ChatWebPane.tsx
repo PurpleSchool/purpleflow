@@ -18,7 +18,8 @@ import {
   TriangleAlert,
   X,
 } from 'lucide-react';
-import { CANCEL_PICK_SCRIPT, PICK_SCRIPT, type PickedElement } from '../lib/pickElement';
+import { CANCEL_PICK_SCRIPT, PICK_SCRIPT, markScript, type PickedElement } from '../lib/pickElement';
+import { PickEditPopover, PickEditsBar, marksFor, usePickEdits, type PickEdit } from './PickEdits';
 import { normalizeAddress } from '../../../shared/urls';
 import { SIZES, closeTab, openTab, patchTab, selectTab, setSlot, setTabSize, useChatWeb, viewOf, type WebTab } from '../lib/chatWeb';
 import { bridge } from '../lib/api';
@@ -46,6 +47,7 @@ export function ChatWebPane({
   canRun,
   busy,
   onPick,
+  onSendEdits,
 }: {
   chatId: string;
   /** Своё приложение (чат): поднялось — открывается во вкладке. Нет у вкладок прогона — их ведёт агент стадии. */
@@ -54,6 +56,8 @@ export function ChatWebPane({
   /** Агент отвечает — в адресе значок «Агент работает». */
   busy: boolean;
   onPick?: (el: PickedElement) => void;
+  /** Набор правок: указанные элементы с правками копятся под страницей и уходят агенту одним сообщением. */
+  onSendEdits?: (edits: PickEdit[]) => Promise<boolean>;
 }) {
   const web = useChatWeb(chatId);
   const cur = web.tabs.find((t) => t.key === web.active) ?? web.tabs[0];
@@ -104,21 +108,37 @@ export function ChatWebPane({
   };
 
   const [picking, setPicking] = useState(false);
+  const edits = usePickEdits(chatId);
+  /** Элемент выбран, правка к нему ещё пишется — окно у элемента. */
+  const [editing, setEditing] = useState<PickedElement | null>(null);
+  const canPick = Boolean(onPick || onSendEdits);
   const togglePick = async () => {
-    if (!onPick) return;
+    if (!canPick) return;
     if (picking) return call((w) => w.executeJavaScript(CANCEL_PICK_SCRIPT));
     const w = view();
     if (!w) return;
     setPicking(true);
     try {
       const el = (await w.executeJavaScript(PICK_SCRIPT, true)) as PickedElement | null;
-      if (el) onPick(el);
+      if (el) {
+        if (onSendEdits) setEditing(el);
+        else onPick?.(el);
+      }
     } catch {
       /* страница ушла */
     } finally {
       setPicking(false);
     }
   };
+  // Отметки правок на странице: номер у каждого выбранного элемента — те же, что в списке под страницей.
+  const loadingNow = Boolean(cur?.loading);
+  useEffect(() => {
+    if (!onSendEdits || !cur || loadingNow) return;
+    call((w) => w.executeJavaScript(markScript(marksFor(edits.edits, cur.url, editing))));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [edits.edits, editing, cur?.key, cur?.url, loadingNow]);
+  // Ушли на другую вкладку или страницу — недописанная правка к элементу оттуда больше не к месту.
+  useEffect(() => setEditing(null), [cur?.key, cur?.url]);
 
   const loading = Boolean(cur?.loading);
   return (
@@ -209,12 +229,18 @@ export function ChatWebPane({
             </span>
           )}
         </form>
-        {onPick && (
+        {canPick && (
           <Button
             tone="quiet"
             className={`browser-pick ${picking ? 'is-on' : ''}`}
             icon={<SquareMousePointer size={15} />}
-            title={picking ? 'Отменить выбор' : 'Указать элемент на странице — описание попадёт в поле ввода чата'}
+            title={
+              picking
+                ? 'Отменить выбор'
+                : onSendEdits
+                  ? 'Указать элемент на странице и написать, что в нём поменять'
+                  : 'Указать элемент на странице — описание попадёт в поле ввода чата'
+            }
             aria-label="Указать элемент"
             aria-pressed={picking}
             disabled={!cur}
@@ -240,7 +266,13 @@ export function ChatWebPane({
         {loading && <span className="browser-progress" role="progressbar" aria-label="Страница загружается" />}
       </div>
       {cur?.error && <p className="browser-error browser-load-error">{cur.error}</p>}
-      {picking && <p className="browser-pick-hint">Наведите на элемент и нажмите — описание попадёт в чат.</p>}
+      {picking && (
+        <p className="browser-pick-hint">
+          {onSendEdits
+            ? 'Наведите на элемент и нажмите — рядом с ним откроется поле для правки. Esc — хватит.'
+            : 'Наведите на элемент и нажмите — описание попадёт в чат.'}
+        </p>
+      )}
       {web.tabs.length ? (
         /* Место страницы: слой окна ставит сюда webview показанной вкладки. */
         <div
@@ -264,6 +296,22 @@ export function ChatWebPane({
             </Button>
           )}
         </div>
+      )}
+      {onSendEdits && <PickEditsBar scope={chatId} onSend={onSendEdits} />}
+      {onSendEdits && editing && (
+        <PickEditPopover
+          key={editing.selector + editing.url}
+          el={editing}
+          view={view()}
+          n={edits.edits.length + 1}
+          onAdd={(note) => {
+            edits.add(editing, note);
+            setEditing(null);
+            // Сразу — выбор следующего элемента: указал, написал, указал, написал. Esc на странице — хватит.
+            void togglePick();
+          }}
+          onCancel={() => setEditing(null)}
+        />
       )}
     </div>
   );

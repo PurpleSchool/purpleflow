@@ -1102,9 +1102,7 @@ test('шапка и панели доски: «Сохранить» и ⌘S, и�
   const server = http.createServer((_q, r) =>
     r
       .writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
-      .end(
-        '<body style="margin:0"><a href="/x" style="display:inline-block;margin:20px;padding:160px;background:#fcc">Создать</a></body>',
-      ),
+      .end('<body style="margin:0"><a href="/x" style="display:inline-block;margin:20px;padding:160px;background:#fcc">Создать</a></body>'),
   );
   await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
   const port = (server.address() as AddressInfo).port;
@@ -1166,7 +1164,7 @@ test('шапка и панели доски: «Сохранить» и ⌘S, и�
     await page.mouse.move(vb.x + 150, vb.y + 140);
     await page.mouse.move(vb.x + 160, vb.y + 145);
     await page.mouse.click(vb.x + 160, vb.y + 145);
-    await expect(page.locator('.design-compose textarea')).toHaveValue('⌖a «Создать» ');
+    await expect(page.locator('.design-compose textarea')).toHaveValue('⌖Ссылка «Создать» ');
     if (process.env.PURPLEFLOW_SHOTS) await page.screenshot({ path: path.join(process.env.PURPLEFLOW_SHOTS, 'pf-canvas-pick.png') });
     expect(l.errors).toEqual([]);
   } finally {

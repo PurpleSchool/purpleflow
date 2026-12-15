@@ -39,7 +39,8 @@ import { shortPath } from '../lib/format';
 import { enabledList } from '../lib/tools';
 import { ACCESS_OPTIONS, accessOf, accessPatch, type ChatAccess } from '../lib/chatAccess';
 import { GenLoginHint, GenMenu, GenPill, genFromText, genPrompt, type GenMode } from '../components/ComposeGen';
-import { PICK_MARK, clipRefs, expandPicks, insertPick, pickToken, refToken, splitPicks, type PickedElement } from '../lib/pickElement';
+import { PICK_MARK, clipRefs, expandPicks, insertPick, pickToken, refToken, splitPicks } from '../lib/pickElement';
+import { editsMessage, type PickEdit } from '../components/PickEdits';
 import { useChatWeb } from '../lib/chatWeb';
 import { PATH_DRAG, chipRange, insertMention, mentionSegments } from '../lib/mentions';
 import { ChatSide, ChatSideRail, useChatChanged, useSideExit, useSideWidth, type ChatPane } from './ChatSide';
@@ -458,17 +459,19 @@ export function ChatScreen({
 
   /** Текст очищается только после ответа ядра — без этого двойной Enter отправил бы сообщение дважды. */
   const sending = useRef(false);
-  const send = async (override?: string) => {
+  /** keepDraft — сообщение не из поля (набор правок со страницы): набранное в поле и вложения остаются на месте. */
+  const send = async (override?: string, o: { keepDraft?: boolean } = {}): Promise<boolean> => {
     const t = (override ?? text).trim();
+    const keep = Boolean(o.keepDraft && override !== undefined);
     // Пока заводится новый чат — второй раз не отправляем (иначе два чата); в существующий — можно сразу следующее.
-    if ((!t && !files.length) || (sending.current && !chat)) return;
+    if ((!t && (keep || !files.length)) || (sending.current && !chat)) return false;
     // «Создать картинку»: из плашки режима или «/картинка …» в начале сообщения.
     const typed = !gen && override === undefined ? genFromText(t) : null;
     const mode = override === undefined ? (gen ?? typed?.mode ?? null) : null;
     const body = typed ? typed.text : t;
     if (mode && !body.trim()) {
       setError('Опишите, какую картинку нарисовать');
-      return;
+      return false;
     }
     sending.current = true;
     setError(null);
@@ -478,12 +481,14 @@ export function ChatScreen({
     const sentText = text;
     const sentFiles = files;
     const sentGen = gen;
-    setText('');
-    setFiles([]);
-    setGen(null);
+    if (!keep) {
+      setText('');
+      setFiles([]);
+      setGen(null);
+    }
     try {
       const attachments = await Promise.all(
-        files.map(async (f) => ({ name: f.file.name || 'screenshot.png', data: await agentFileBytes(f.file) })),
+        (keep ? [] : files).map(async (f) => ({ name: f.file.name || 'screenshot.png', data: await agentFileBytes(f.file) })),
       );
       let id = chat?.id;
       if (!id) {
@@ -493,11 +498,12 @@ export function ChatScreen({
       // Элементы страницы: в поле — чипы, агенту — полные описания в конце сообщения.
       const said = expandPicks(body);
       await bridge.core.sendChat(id, mode ? genPrompt(mode, said) : said, attachments);
-      for (const f of sentFiles) if (f.url) URL.revokeObjectURL(f.url);
+      if (!keep) for (const f of sentFiles) if (f.url) URL.revokeObjectURL(f.url);
       if (!chat) {
         sentNew.current = true;
         go({ name: 'chat', chatId: id });
       }
+      return true;
     } catch (e) {
       setError(cleanErr(e));
       if (override === undefined) {
@@ -508,6 +514,7 @@ export function ChatScreen({
         setFiles((cur) => (cur.length ? cur : sentFiles));
         setGen((cur) => cur ?? sentGen);
       }
+      return false;
     } finally {
       sending.current = false;
     }
@@ -691,7 +698,7 @@ export function ChatScreen({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draftKey]);
-  /** Элемент, указанный во вкладке «Браузер»: описание — в поле ввода, курсор — после него, чтобы дописать просьбу. */
+  /** Файл или папка из вкладки «Файлы»: «@путь» в поле ввода, курсор — после него. */
   const mentionPath = (rel: string) => {
     const el = input.current;
     const r = insertMention(text, el && document.activeElement === el ? el.selectionStart : text.length, rel);
@@ -701,16 +708,8 @@ export function ChatScreen({
       el?.setSelectionRange(r.caret, r.caret);
     });
   };
-  const onPick = (el: PickedElement) => {
-    setText((t) => insertPick(t, pickToken(el)));
-    requestAnimationFrame(() => {
-      const box = input.current;
-      if (!box) return;
-      box.focus();
-      box.setSelectionRange(box.value.length, box.value.length);
-      box.scrollTop = box.scrollHeight;
-    });
-  };
+  /** Набор правок со страницы (вкладка «Браузер»): агенту одним сообщением, элементы — чипами. */
+  const sendEdits = (edits: PickEdit[]) => send(editsMessage(edits, pickToken), { keepDraft: true });
   const projectOptions = useMemo(() => {
     const paths = projects.map((p) => p.path);
     if (draft.projectPath && !paths.includes(draft.projectPath)) paths.unshift(draft.projectPath);
@@ -1131,7 +1130,7 @@ export function ChatScreen({
             closing={closingPane}
             pane={shownPane}
             model={shownModel}
-            onPick={onPick}
+            onSendEdits={sendEdits}
             onRef={(r) => {
               setText((t) => insertPick(t, refToken(r.label, r.full)));
               requestAnimationFrame(() => {

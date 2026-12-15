@@ -15,6 +15,8 @@ export interface PickedElement {
   attrs?: Record<string, string>;
   width: number;
   height: number;
+  /** Где элемент был в окне страницы, когда его выбрали (CSS-пиксели страницы), и ширина окна страницы. */
+  rect?: { x: number; y: number; w: number; h: number; vw: number };
 }
 
 /**
@@ -98,6 +100,7 @@ export const PICK_SCRIPT = `(() => new Promise((resolve) => {
       attrs: Object.keys(attrs).length ? attrs : undefined,
       width: Math.round(r.width),
       height: Math.round(r.height),
+      rect: { x: r.left, y: r.top, w: r.width, h: r.height, vw: innerWidth },
     };
   };
 
@@ -137,6 +140,53 @@ export const PICK_SCRIPT = `(() => new Promise((resolve) => {
 
 export const CANCEL_PICK_SCRIPT = 'window.__pfPick && window.__pfPick.cancel()';
 
+/**
+ * Отметки набора правок на странице: рамка и номер у каждого выбранного элемента (номер — как в списке правок).
+ * Пустой список снимает отметки. Номера следуют за прокруткой и размером страницы.
+ */
+export function markScript(marks: { selector: string; n: number }[]): string {
+  return `(() => {
+  const marks = ${JSON.stringify(marks)};
+  const old = window.__pfMarks;
+  if (old) old.stop();
+  if (!marks.length) return;
+  const layer = document.createElement('div');
+  layer.style.cssText = 'position:fixed;inset:0;z-index:2147483646;pointer-events:none';
+  document.documentElement.append(layer);
+  const items = [];
+  for (const m of marks) {
+    let el = null;
+    try { el = document.querySelector(m.selector); } catch {}
+    if (!el) continue;
+    const box = document.createElement('div');
+    box.style.cssText = 'position:fixed;border:2px solid #8a74ee;border-radius:4px;box-sizing:border-box;background:rgba(138,116,238,0.08)';
+    const n = document.createElement('div');
+    n.textContent = m.n;
+    n.style.cssText = 'position:fixed;min-width:18px;height:18px;padding:0 4px;box-sizing:border-box;border-radius:9px;background:#8a74ee;color:#fff;font:700 11px/18px system-ui,sans-serif;text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.3)';
+    layer.append(box, n);
+    items.push({ el, box, n });
+  }
+  let raf = 0;
+  const place = () => {
+    raf = 0;
+    for (const it of items) {
+      const r = it.el.getBoundingClientRect();
+      const shown = it.el.isConnected && r.width + r.height > 0;
+      it.box.style.display = it.n.style.display = shown ? 'block' : 'none';
+      if (!shown) continue;
+      Object.assign(it.box.style, { left: r.left - 2 + 'px', top: r.top - 2 + 'px', width: r.width + 4 + 'px', height: r.height + 4 + 'px' });
+      Object.assign(it.n.style, { left: Math.max(2, r.left - 9) + 'px', top: Math.max(2, r.top - 9) + 'px' });
+    }
+  };
+  const later = () => { if (!raf) raf = requestAnimationFrame(place); };
+  place();
+  addEventListener('scroll', later, true);
+  addEventListener('resize', later);
+  const timer = setInterval(later, 500);
+  window.__pfMarks = { stop: () => { removeEventListener('scroll', later, true); removeEventListener('resize', later); clearInterval(timer); cancelAnimationFrame(raf); layer.remove(); delete window.__pfMarks; } };
+})()`;
+}
+
 const ATTR_LABEL: Record<string, string> = {
   href: 'ссылка',
   src: 'src',
@@ -174,11 +224,34 @@ export const PICKS_HEADER = '— Элементы со страницы —';
 /** Полные описания выбранных элементов по их метке — до отправки сообщения (и для подсказки на чипе). */
 const picked = new Map<string, string>();
 
-/** Короткая метка: самый внешний компонент (или тег) и видимый текст. */
+/** Что это за элемент — по-человечески, как типы блоков в макете: «Кнопка», «Заголовок»… */
+const KINDS: [RegExp, string][] = [
+  [/^(button)$/, 'Кнопка'],
+  [/^a$/, 'Ссылка'],
+  [/^h[1-6]$/, 'Заголовок'],
+  [/^(img|picture|svg|video|canvas)$/, 'Картинка'],
+  [/^(input|textarea|select)$/, 'Поле'],
+  [/^(p|span|label|strong|em|b|i|small)$/, 'Текст'],
+  [/^(ul|ol)$/, 'Список'],
+  [/^li$/, 'Пункт'],
+  [/^nav$/, 'Меню'],
+  [/^header$/, 'Шапка'],
+  [/^footer$/, 'Подвал'],
+  [/^form$/, 'Форма'],
+  [/^table$/, 'Таблица'],
+];
+function kindOf(p: PickedElement): string {
+  const role = p.attrs?.role;
+  if (role === 'button') return 'Кнопка';
+  if (role === 'link') return 'Ссылка';
+  return KINDS.find(([re]) => re.test(p.tag))?.[1] ?? 'Блок';
+}
+
+/** Короткая метка, как у блока макета: компонент (или вид элемента) и начало видимого текста. */
 export function pickLabel(p: PickedElement): string {
-  const name = p.components?.at(-1) ?? p.tag;
-  const text = (p.text ?? '').replace(/\s+/g, ' ').trim();
-  return `${name}${text ? ` «${text.length > 28 ? `${text.slice(0, 27)}…` : text}»` : ''}`;
+  const name = p.components?.at(-1) ?? kindOf(p);
+  const text = (p.text ?? '').replace(/\s+/g, ' ').replace(/[«»]/g, '"').trim();
+  return `${name}${text ? ` «${text.length > 16 ? `${text.slice(0, 15).trimEnd()}…` : text}»` : ''}`;
 }
 
 /** Элемент → токен для поля ввода; полное описание запоминаем до отправки. */

@@ -69,7 +69,13 @@ const button: PickedElement = {
 
 test('элемент страницы: в поле — короткий чип, агенту — полное описание, в пузыре — снова чип', () => {
   assert.equal(pickLabel(button), 'PrimaryButton «Продолжить»');
-  assert.equal(pickLabel({ ...button, components: undefined, tag: 'a', text: undefined }), 'a');
+  assert.equal(pickLabel({ ...button, components: undefined, tag: 'a', text: undefined }), 'Ссылка');
+  // Без компонентов — вид элемента по-русски, длинный текст — коротко, как у блока макета.
+  assert.equal(
+    pickLabel({ ...button, components: undefined, tag: 'h1', text: 'Лучшие курсы по программированию для всех' }),
+    'Заголовок «Лучшие курсы по…»',
+  );
+  assert.equal(pickLabel({ ...button, components: undefined, tag: 'div', attrs: { role: 'button' }, text: 'OK' }), 'Кнопка «OK»');
   const text = insertPick('Сделай кнопку шире', pickToken(button));
   assert.equal(text, 'Сделай кнопку шире ⌖PrimaryButton «Продолжить» ');
   // Чип — ровно токен, остальное — текст.

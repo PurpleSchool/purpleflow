@@ -42,7 +42,7 @@ import { GitView } from '../components/GitView';
 import { ChatFiles } from './ChatFiles';
 import { ChatRunPane } from './ChatRunPane';
 import { chatSession } from '../lib/chatSession';
-import type { PickedElement } from '../lib/pickElement';
+import type { PickEdit } from '../components/PickEdits';
 import { ChatSessionPane, ContextRing } from './ChatSessionPane';
 import type { ChatFile, ChatGitStatus, ChatPrDraft, DiffFile, ProjectConfig } from '@purpleflow/core';
 import { BrowserPane, usePreview } from '../components/BrowserPane';
@@ -141,7 +141,7 @@ export function ChatSide({
   onResize,
   onResetWidth,
   model,
-  onPick,
+  onSendEdits,
   onRef,
   onMention,
   reveal,
@@ -158,8 +158,8 @@ export function ChatSide({
   onMention: (path: string) => void;
   /** Выбранная модель: своя у чата или по умолчанию. */
   model: string;
-  /** Элемент, указанный во вкладке «Браузер», — в поле ввода чата. */
-  onPick: (el: PickedElement) => void;
+  /** Набор правок со страницы во вкладке «Браузер» — агенту одним сообщением; true — ушёл. */
+  onSendEdits: (edits: PickEdit[]) => Promise<boolean>;
   /** Блок, выделенный во вкладке «Макет», — указателем «⌖…» в поле ввода чата. */
   onRef: (ref: { label: string; full: string }) => void;
   busy: boolean;
@@ -254,13 +254,14 @@ export function ChatSide({
       <div className="chat-side-body" hidden={pane !== 'browser'}>
         {/* Браузер общий с агентом (его вкладки и вкладки человека); без него (Windows) — встроенный браузер окна. */}
         {sharedBrowser === null ? null : sharedBrowser ? (
-          <ChatWebPane chatId={chat.id} preview={preview} canRun={canRun} busy={busy} onPick={onPick} />
+          <ChatWebPane chatId={chat.id} preview={preview} canRun={canRun} busy={busy} onSendEdits={onSendEdits} />
         ) : (
           <BrowserPane
             preview={preview}
             canRun={canRun}
             manual
-            onPick={onPick}
+            editsScope={chat.id}
+            onSendEdits={onSendEdits}
             intro={
               canRun
                 ? 'Приложение поднимется из папки проекта на свободном порту и откроется прямо здесь.'
