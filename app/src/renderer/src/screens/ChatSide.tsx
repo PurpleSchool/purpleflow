@@ -58,6 +58,7 @@ import { bridge, cleanErr } from '../lib/api';
 import { when } from '../lib/format';
 import { paneLabel, type PaneId } from '../lib/shortcuts';
 import { onPane } from '../lib/shortcutBus';
+import { dropLayout, dropSide, onPaneDrop, startPaneDrag, usePaneDrag, wasDragged, type DropSide } from '../lib/paneDrag';
 
 export type ChatPane = PaneId;
 
@@ -236,6 +237,7 @@ export function ChatSide({
     const c = cellOf(p);
     return {
       hidden: !c,
+      'data-cell': c ?? undefined,
       style: c ? { gridArea: c } : undefined,
       onPointerDownCapture: c ? () => onFocusCell?.(c) : undefined,
     };
@@ -260,6 +262,57 @@ export function ChatSide({
       if (split.dir === 'row') onWiden?.(SPLIT_MIN_W);
     }
   };
+  // ——— Перетаскивание: заголовок половины или значок полосы — на середину половины или к её краю ———
+  const drag = usePaneDrag();
+  /** Прямоугольник половины на экране: её заголовок и инструмент. */
+  const cellRect = (cell: 'a' | 'b'): DOMRect | null => {
+    const parts = [...(box.current?.querySelectorAll<HTMLElement>(`[data-cell="${cell}"]:not([hidden])`) ?? [])].map((el) =>
+      el.getBoundingClientRect(),
+    );
+    if (!parts.length) return null;
+    const l = Math.min(...parts.map((r) => r.left));
+    const t = Math.min(...parts.map((r) => r.top));
+    return new DOMRect(l, t, Math.max(...parts.map((r) => r.right)) - l, Math.max(...parts.map((r) => r.bottom)) - t);
+  };
+  const target = (x: number, y: number): { cell: 'a' | 'b'; side: DropSide; rect: DOMRect } | null => {
+    for (const cell of two ? (['a', 'b'] as const) : (['a'] as const)) {
+      const rect = cellRect(cell);
+      if (rect && x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) return { cell, side: dropSide(rect, x, y), rect };
+    }
+    return null;
+  };
+  const latest = useRef({ target, pane, two, split, onPane, onSecond, onSplit, onWiden });
+  latest.current = { target, pane, two, split, onPane, onSecond, onSplit, onWiden };
+  useEffect(
+    () =>
+      onPaneDrop((d) => {
+        const { target, pane, two, split, onPane, onSecond, onSplit, onWiden } = latest.current;
+        const at = target(d.x, d.y);
+        if (!at) return;
+        const next = dropLayout({ first: pane, second: two }, d.pane, at.cell, at.side);
+        if (!next) return;
+        onPane(next.first);
+        onSecond?.(next.second);
+        const dir = next.dir ?? split.dir;
+        if (next.dir && next.dir !== split.dir) onSplit?.({ ...split, dir });
+        if (next.second && dir === 'row') onWiden?.(SPLIT_MIN_W);
+      }),
+    [],
+  );
+  const over = drag ? target(drag.x, drag.y) : null;
+  /** Подсветка места: вся половина (середина) или её половина у края — туда встанет инструмент. */
+  const hint = (() => {
+    if (!over || !drag) return null;
+    const r = over.rect;
+    const next = dropLayout({ first: pane, second: two }, drag.pane, over.cell, over.side);
+    if (!next) return null;
+    const box = { left: r.left, top: r.top, width: r.width, height: r.height };
+    if (over.side === 'left' || over.side === 'right') box.width = r.width / 2;
+    if (over.side === 'right') box.left = r.left + r.width / 2;
+    if (over.side === 'top' || over.side === 'bottom') box.height = r.height / 2;
+    if (over.side === 'bottom') box.top = r.top + r.height / 2;
+    return box;
+  })();
   const closeCell = (cell: 'a' | 'b') => {
     if (cell === 'a' && two) onPane(two);
     onSecond?.(null);
@@ -300,7 +353,17 @@ export function ChatSide({
           gridTemplateColumns: 'minmax(0, 1fr)',
         };
   const head = (cell: 'a' | 'b', p: ChatPane) => (
-    <header key={cell} className="chat-side-head" style={{ gridArea: `${cell}h` }} onPointerDownCapture={() => onFocusCell?.(cell)}>
+    <header
+      key={cell}
+      className="chat-side-head"
+      data-cell={cell}
+      style={{ gridArea: `${cell}h` }}
+      onPointerDownCapture={() => onFocusCell?.(cell)}
+      // Заголовок — ручка: тащите в другую половину или к краю. Кнопки справа — просто кнопки.
+      onPointerDown={(e) => {
+        if (!(e.target as HTMLElement).closest('.chat-side-head-btn')) startPaneDrag(e, p, cell);
+      }}
+    >
       <button
         type="button"
         className="chat-side-pick"
@@ -309,6 +372,7 @@ export function ChatSide({
         aria-haspopup="menu"
         aria-expanded={menu?.cell === cell}
         onClick={(e) => {
+          if (wasDragged()) return;
           const b = e.currentTarget.getBoundingClientRect();
           setMenu({ cell, at: { x: b.left, y: b.bottom + 4 }, from: e.currentTarget });
         }}
@@ -390,6 +454,13 @@ export function ChatSide({
           title="Потяните, чтобы поменять доли; двойной клик — поровну"
         />
       )}
+      {hint &&
+        createPortal(
+          <div className="pane-drop" style={hint} aria-hidden>
+            <span>{PANE_TITLE[drag!.pane].icon}</span>
+          </div>,
+          document.body,
+        )}
       {menu && (
         <FileMenu
           at={menu.at}
@@ -609,9 +680,10 @@ export function ChatSideRail({
       <button
         className={`chat-rail-session ${isOn('session') ? 'is-on' : ''}`}
         aria-pressed={isOn('session')}
+        onPointerDown={(e) => startPaneDrag(e, 'session', 'rail')}
         onClick={(e) => {
           setTip(null);
-          toggle('session', e.altKey);
+          if (!wasDragged()) toggle('session', e.altKey);
         }}
         onMouseEnter={(e) => showTip(sessionTip, e.currentTarget)}
         onMouseLeave={() => setTip(null)}
@@ -633,9 +705,11 @@ export function ChatSideRail({
             onMouseLeave={() => setTip(null)}
             onFocus={(e) => showTip(withKey(it.label, it.id), e.currentTarget)}
             onBlur={() => setTip(null)}
+            // Значок можно и перетащить в панель — на место в нужной половине.
+            onPointerDown={(e) => startPaneDrag(e, it.id, 'rail')}
             onClick={(e) => {
               setTip(null);
-              toggle(it.id, e.altKey);
+              if (!wasDragged()) toggle(it.id, e.altKey);
             }}
           >
             {it.icon}
