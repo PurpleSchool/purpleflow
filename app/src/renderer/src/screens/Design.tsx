@@ -45,7 +45,8 @@ import {
 } from '@purpleflow/design';
 import type { DesignOpWire, DesignRaw } from '../../../shared/ipc';
 import type { AgentKind, ChatFile, ChatMessage, ProjectListItem } from '@purpleflow/core';
-import { useStore } from '../lib/store';
+import { onCoreEvent, useStore } from '../lib/store';
+import { cursorLabel as agentName } from '../lib/agentPicker';
 import { bridge, cleanErr } from '../lib/api';
 import { shortPath, when } from '../lib/format';
 import { DesignResources } from '../lib/designResources';
@@ -315,10 +316,38 @@ function DesignEditor({ chatId }: { chatId: string }) {
   useEffect(() => {
     let live = true;
     void bridge.core.getChat(chatId).then((r) => live && setChat(r?.chat ?? null));
+    // Чат меняется и из поля ввода справа (агент, модель, сообщения) — держим его свежим: курсор агента подписан моделью.
+    const off = onCoreEvent((e) => {
+      if (e.type === 'chat.updated' && e.chat.id === chatId) setChat(e.chat);
+    });
     return () => {
       live = false;
+      off();
     };
   }, [chatId]);
+
+  // Модель, на которой работает агент: своя у чата или по умолчанию из настроек ролей (как в поле ввода чата).
+  const [defaultModel, setDefaultModel] = useState<{ agent: AgentKind; model: string } | null>(null);
+  const chatAgent = chat?.agent;
+  useEffect(() => {
+    if (!chatAgent) return;
+    let alive = true;
+    bridge.core
+      .chatDefaultModel(chatAgent)
+      .then((model) => alive && setDefaultModel({ agent: chatAgent, model }))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [chatAgent]);
+  const cursorName = chat
+    ? agentName(
+        chat.agent,
+        chat.model ||
+          (defaultModel?.agent === chat.agent ? defaultModel.model : '') ||
+          [...chat.messages].reverse().find((m) => m.role === 'assistant' && m.model)?.model,
+      )
+    : agentName(undefined);
 
   // Живой документ: исходник — копия документа из main (один на файл для всех сессий), правки приходят событиями.
   const raw = useRef<RawPen | null>(null);
@@ -1163,13 +1192,13 @@ function DesignEditor({ chatId }: { chatId: string }) {
             paths: agentAt.paths,
             edit: agentAt.edit,
             leaving: !working,
-            name: agentName(chat?.agent),
+            name: cursorName,
           }
         : // Ход начался, а агент ещё ни за что не взялся — курсор уже на холсте: видно, что работа пошла.
           working
-          ? { nodes: [], paths: [], edit: false, leaving: false, name: agentName(chat?.agent) }
+          ? { nodes: [], paths: [], edit: false, leaving: false, name: cursorName }
           : null,
-    [doc, agentAt, working, chat?.agent],
+    [doc, agentAt, working, cursorName],
   );
   const root = rootOf(selected);
   const frames = useMemo(() => {
@@ -1618,9 +1647,6 @@ function DesignEditor({ chatId }: { chatId: string }) {
 
 type SidePanel = 'layers' | 'chat' | 'system';
 
-const AGENT_NAMES: Partial<Record<AgentKind, string>> = { claude: 'Claude', codex: 'Codex', agy: 'Gemini', opencode: 'OpenCode' };
-/** Имя на курсоре агента. */
-const agentName = (a: AgentKind | undefined) => (a && AGENT_NAMES[a]) ?? 'Агент';
 /** Зазор между карточками экрана — как у панелей чата. */
 const GAP = 12;
 /** Ширина вкладок, пока панель закрыта. */

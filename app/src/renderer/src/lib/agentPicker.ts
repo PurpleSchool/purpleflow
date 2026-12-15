@@ -120,3 +120,17 @@ function shadowed(value: string, all: DropOption<string>[]): boolean {
   if (release(id) || !/^[a-z]+$/.test(id)) return false;
   return all.some((o) => o.value !== value && o.value.toLowerCase().split(/[-_]/).includes(id) && release(o.value));
 }
+
+const AGENT_NAMES: Partial<Record<AgentKind, string>> = { claude: 'Claude', codex: 'Codex', agy: 'Gemini', opencode: 'OpenCode' };
+/** Псевдонимы моделей Claude в CLI: opus, sonnet, haiku. */
+const CLAUDE_ALIASES = new Set(['opus', 'sonnet', 'haiku']);
+
+/**
+ * Имя на курсоре агента (холст «Дизайна») — по модели, а не по CLI: через PurpleSchool агент Claude Code работает и на
+ * GPT, и на DeepSeek. Модель неизвестна — имя агента.
+ */
+export function cursorLabel(agent: AgentKind | undefined, model?: string): string {
+  const family = model?.trim() ? familyOf(model.trim()) : '';
+  if (family) return CLAUDE_ALIASES.has(family) ? 'Claude' : familyLabel(family);
+  return (agent && AGENT_NAMES[agent]) ?? 'Агент';
+}

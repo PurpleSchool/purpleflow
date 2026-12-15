@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { modelName, pickerSections } from './agentPicker';
+import { cursorLabel, modelName, pickerSections } from './agentPicker';
 
 const OPTS = {
   claude: [
@@ -67,4 +67,15 @@ test('modelName и порядок: новые сверху, псевдоним �
     pickerSections(['claude'], OPTS, 'claude', '')[0].items.map((i) => i.model),
     ['', 'opus', 'sonnet'],
   );
+});
+
+test('курсор агента подписан моделью, а не CLI: Claude Code на GPT — «GPT»', () => {
+  assert.equal(cursorLabel('claude', 'gpt-5.1'), 'GPT');
+  assert.equal(cursorLabel('claude', 'deepseek-v4-pro'), 'DeepSeek');
+  assert.equal(cursorLabel('claude', 'claude-sonnet-4-6'), 'Claude');
+  assert.equal(cursorLabel('claude', 'opus'), 'Claude');
+  assert.equal(cursorLabel('codex', 'gpt-5-codex'), 'GPT');
+  // Модель неизвестна — имя агента.
+  assert.equal(cursorLabel('codex', ''), 'Codex');
+  assert.equal(cursorLabel(undefined), 'Агент');
 });
