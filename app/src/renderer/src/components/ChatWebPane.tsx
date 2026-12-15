@@ -11,6 +11,7 @@ import {
   Plus,
   RotateCw,
   Smartphone,
+  SquareCode,
   Maximize2,
   Tablet,
   SquareMousePointer,
@@ -221,6 +222,14 @@ export function ChatWebPane({
           />
         )}
         {cur && <SizeMenu chatId={chatId} tab={cur} />}
+        <Button
+          tone="quiet"
+          icon={<SquareCode size={15} />}
+          title="Инструменты разработчика: элементы, консоль, сеть (F12). Правый клик по странице — «Просмотреть код»"
+          aria-label="Инструменты разработчика"
+          disabled={!cur}
+          onClick={() => call((w) => (w.isDevToolsOpened() ? w.closeDevTools() : w.openDevTools()))}
+        />
         <Button
           tone="quiet"
           icon={<ExternalLink size={15} />}

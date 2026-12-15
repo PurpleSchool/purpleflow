@@ -6,6 +6,7 @@ import {
   Menu,
   Notification,
   app,
+  clipboard,
   dialog,
   ipcMain,
   nativeTheme,
@@ -711,6 +712,48 @@ app.on('web-contents-created', (_e, contents) => {
     contents.on('dom-ready', style);
     // Стили сайта могли догрузиться после dom-ready — фон перепроверяем, когда страница загрузилась.
     contents.on('did-finish-load', style);
+    // Инструменты разработчика страницы: F12 и ⌥⌘I / Ctrl+Shift+I, как в обычном браузере. Webview не встраивает
+    // DevTools в себя — они открываются отдельным окном.
+    contents.on('before-input-event', (ev, input) => {
+      if (input.type !== 'keyDown') return;
+      const k = input.key.toLowerCase();
+      const combo =
+        input.key === 'F12' || (k === 'i' && (process.platform === 'darwin' ? input.meta && input.alt : input.control && input.shift));
+      if (!combo) return;
+      ev.preventDefault();
+      contents.toggleDevTools();
+    });
+    // Правый клик по странице: обычное меню браузера и «Просмотреть код» — DevTools сразу на этом элементе.
+    contents.on('context-menu', (_ev, p) => {
+      const items: MenuItemConstructorOptions[] = [];
+      if (p.linkURL && isWebUrl(p.linkURL))
+        items.push(
+          {
+            label: 'Открыть ссылку в новой вкладке',
+            click: () => contents.hostWebContents?.send('preview:new-tab', contents.id, p.linkURL),
+          },
+          { label: 'Копировать адрес ссылки', click: () => clipboard.writeText(p.linkURL) },
+          { type: 'separator' },
+        );
+      if (p.isEditable)
+        items.push(
+          { label: 'Вырезать', enabled: p.editFlags.canCut, click: () => contents.cut() },
+          { label: 'Копировать', enabled: p.editFlags.canCopy, click: () => contents.copy() },
+          { label: 'Вставить', enabled: p.editFlags.canPaste, click: () => contents.paste() },
+          { label: 'Выделить всё', click: () => contents.selectAll() },
+          { type: 'separator' },
+        );
+      else if (p.selectionText.trim()) items.push({ label: 'Копировать', click: () => contents.copy() }, { type: 'separator' });
+      items.push(
+        { label: 'Назад', enabled: contents.navigationHistory.canGoBack(), click: () => contents.navigationHistory.goBack() },
+        { label: 'Вперёд', enabled: contents.navigationHistory.canGoForward(), click: () => contents.navigationHistory.goForward() },
+        { label: 'Обновить', click: () => contents.reload() },
+        { type: 'separator' },
+        { label: 'Просмотреть код', click: () => contents.inspectElement(p.x, p.y) },
+      );
+      const owner = contents.hostWebContents ? BrowserWindow.fromWebContents(contents.hostWebContents) : null;
+      Menu.buildFromTemplate(items).popup(owner ? { window: owner } : {});
+    });
     contents.on('will-navigate', keepWeb);
     contents.on('will-redirect', keepWeb);
     // loadURL из адресной строки вкладки — ни will-navigate, ни will-redirect не срабатывают.

@@ -10,6 +10,7 @@ import {
   RotateCw,
   Smartphone,
   Square,
+  SquareCode,
   SquareMousePointer,
   TriangleAlert,
   X,
@@ -154,6 +155,7 @@ interface TabHandle {
   emulate(mobile: boolean): void;
   pick(): Promise<PickedElement | null>;
   cancelPick(): void;
+  devtools(): void;
 }
 
 /** Одна вкладка браузера: свой webview со своей историей; неактивная остаётся жить, просто скрыта. */
@@ -202,6 +204,7 @@ const BrowserTab = forwardRef<
       return ((await w.executeJavaScript(PICK_SCRIPT, true)) as PickedElement | null) ?? null;
     },
     cancelPick: () => call((w) => void w.executeJavaScript(CANCEL_PICK_SCRIPT).catch(() => {})),
+    devtools: () => call((w) => (w.isDevToolsOpened() ? w.closeDevTools() : w.openDevTools())),
   }));
   useEffect(() => {
     const w = view.current;
@@ -537,6 +540,13 @@ export function BrowserPane({
             onClick={() => void togglePick()}
           />
         )}
+        <Button
+          tone="quiet"
+          icon={<SquareCode size={15} />}
+          title="Инструменты разработчика: элементы, консоль, сеть (F12). Правый клик по странице — «Просмотреть код»"
+          aria-label="Инструменты разработчика"
+          onClick={() => h()?.devtools()}
+        />
         <div className="segmented small" role="radiogroup" aria-label="Устройство">
           <button
             role="radio"

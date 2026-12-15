@@ -82,6 +82,13 @@ test('браузер чата: вкладки — настоящие webview, ж
       )
       .toBe(`${await slotWidth()}|false`);
 
+    // Инструменты разработчика страницы: кнопка открывает DevTools вкладки и закрывает их.
+    const devtools = side.getByRole('button', { name: 'Инструменты разработчика' });
+    await devtools.click();
+    await expect.poll(() => view.evaluate((w: Electron.WebviewTag) => w.isDevToolsOpened())).toBe(true);
+    await devtools.click();
+    await expect.poll(() => view.evaluate((w: Electron.WebviewTag) => w.isDevToolsOpened())).toBe(false);
+
     // Медленная страница во второй вкладке: индикатор — только у неё.
     await side.getByRole('button', { name: 'Новая вкладка' }).click();
     await side.locator('.browser-address input').fill(`127.0.0.1:${port}/slow`);
