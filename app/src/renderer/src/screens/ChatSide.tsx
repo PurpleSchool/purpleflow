@@ -57,8 +57,8 @@ import { onPane } from '../lib/shortcutBus';
 
 export type ChatPane = PaneId;
 
-/** Изменённые файлы проекта чата — счётчик на кнопке «Код»; обновляется после каждого хода агента. */
-export function useChatChanged(chat: ChatFile | null, busy: boolean): string[] | null {
+/** Счётчик «Изменений» обновляется после хода агента и при смене ветки. */
+export function useChatChanged(chat: ChatFile | null, busy: boolean, branchVersion: number): string[] | null {
   const [files, setFiles] = useState<string[] | null>(null);
   const id = chat?.id;
   const project = chat?.projectPath;
@@ -73,7 +73,7 @@ export function useChatChanged(chat: ChatFile | null, busy: boolean): string[] |
     return () => {
       alive = false;
     };
-  }, [id, project, done]);
+  }, [id, project, done, branchVersion]);
   return files;
 }
 
@@ -133,6 +133,8 @@ export function useSideWidth() {
 export function ChatSide({
   chat,
   busy,
+  branchVersion,
+  onBranchChange,
   pane,
   onPane,
   width,
@@ -161,6 +163,8 @@ export function ChatSide({
   /** Блок, выделенный во вкладке «Макет», — указателем «⌖…» в поле ввода чата. */
   onRef: (ref: { label: string; full: string }) => void;
   busy: boolean;
+  branchVersion: number;
+  onBranchChange: () => void;
   pane: ChatPane;
   onPane: (p: ChatPane | null) => void;
   width: number;
@@ -224,12 +228,13 @@ export function ChatSide({
         )}
       </div>
       <div className="chat-side-body" hidden={pane !== 'code'}>
-        {chat.projectPath && <ChatCode chat={chat} busy={busy} onGit={() => onPane('git')} />}
+        {/* При смене ветки заново читаем дифф и индекс, сбрасываем режим дополнения прошлого коммита. */}
+        {chat.projectPath && <ChatCode key={branchVersion} chat={chat} busy={busy} onGit={() => onPane('git')} />}
       </div>
       <div className="chat-side-body" hidden={pane !== 'git'}>
         {chat.projectPath && pane === 'git' && (
           <div className="chat-code">
-            <GitView projectPath={chat.projectPath} refresh={busy ? 'busy' : chat.updatedAt} />
+            <GitView projectPath={chat.projectPath} refresh={busy ? 'busy' : chat.updatedAt} onBranchChange={onBranchChange} />
           </div>
         )}
       </div>

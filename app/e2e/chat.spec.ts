@@ -1622,6 +1622,53 @@ test('чат: длинный текст в поле ввода переноси�
   }
 });
 
+test('чат: после смены ветки в Git обновляются ветка, файлы и счётчик в «Изменениях»', async () => {
+  const box = makeSandbox();
+  // На feature файл остаётся на диске, но больше не входит в изменения.
+  box.git('checkout', '-qb', 'feature');
+  fs.writeFileSync(path.join(box.repo, '.gitignore'), 'notes.md\n');
+  box.git('add', '.gitignore');
+  box.git('commit', '-qm', 'Игнорировать заметки');
+  box.git('checkout', '-q', 'main');
+  fs.writeFileSync(path.join(box.repo, 'notes.md'), 'заметки\n');
+  fs.appendFileSync(path.join(box.repo, 'src/math.js'), '// правка\n');
+  box.git('add', 'src/math.js');
+  const l = await launch(box);
+  const { page } = l;
+  try {
+    await page.getByRole('button', { name: 'Проекты' }).click();
+    await openRepoProject(page);
+    await page.getByRole('button', { name: 'Чат', exact: true }).click();
+    const rail = page.getByRole('complementary', { name: 'Панель чата' });
+    const changes = rail.getByRole('button', { name: /^Изменения/ });
+    await changes.click();
+    const branch = page.locator('.git-sync-branch');
+    const files = page.locator('.chat-code .diff-files');
+    const message = page.getByRole('textbox', { name: 'Сообщение коммита' });
+    await expect(branch).toHaveText('main');
+    await expect(files).toContainText('notes.md');
+    await expect(changes).toHaveAccessibleName('Изменения: 2');
+    await message.fill('Моя правка');
+
+    await branch.click();
+    await page.getByRole('button', { name: /main · веток: 2/ }).click();
+    const feature = page.getByRole('list', { name: 'Ветки' }).getByRole('listitem').filter({ hasText: 'feature' });
+    await feature.hover();
+    await feature.getByRole('button', { name: 'Переключиться на feature' }).click();
+    await expect(page.getByRole('button', { name: /feature · веток: 2/ })).toBeVisible();
+    await changes.click();
+    await expect(branch).toHaveText('feature');
+    await expect(files).not.toContainText('notes.md');
+    await expect(files.getByRole('button', { name: /math\.js/ }).locator('.file-staged')).toBeVisible();
+    await expect(changes).toHaveAccessibleName('Изменения: 1');
+    await expect(message).toHaveValue('Моя правка');
+    expect(l.errors).toEqual([]);
+  } finally {
+    await quit(l);
+    box.cleanup();
+  }
+});
+
 test('чат: «Изменения» — коммит с сообщением от модели, отправка; ветка сверху', async () => {
   const box = makeSandbox();
   // Удалённый репозиторий: main отправлена, отправлять пока нечего.

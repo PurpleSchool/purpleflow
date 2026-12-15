@@ -564,7 +564,8 @@ export function ChatScreen({
     setDraft((d) => ({ ...d, projectPath: value || undefined }));
   };
 
-  const changed = useChatChanged(chat, busy);
+  const [branchVersion, setBranchVersion] = useState(0);
+  const changed = useChatChanged(chat, busy, branchVersion);
   const side = useSideWidth();
   const messages = chat?.messages ?? [];
   // На вопросы агента отвечают, пока после них нет сообщения человека.
@@ -1125,6 +1126,8 @@ export function ChatScreen({
           <ChatSide
             chat={chat}
             busy={busy}
+            branchVersion={branchVersion}
+            onBranchChange={() => setBranchVersion((v) => v + 1)}
             closing={closingPane}
             pane={shownPane}
             model={shownModel}

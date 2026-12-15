@@ -31,7 +31,17 @@ const x = (lane: number) => 9 + lane * LANE;
 
 /** refresh — меняется, когда репозиторий мог измениться (закончился ход агента). */
 /** focus — ветка, коммит которой подсветить сразу (ветка прогона). */
-export function GitView({ projectPath, refresh, focus }: { projectPath: string; refresh?: string; focus?: string }) {
+export function GitView({
+  projectPath,
+  refresh,
+  focus,
+  onBranchChange,
+}: {
+  projectPath: string;
+  refresh?: string;
+  focus?: string;
+  onBranchChange?: () => void;
+}) {
   const [graph, setGraph] = useState<GitGraph | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -71,6 +81,10 @@ export function GitView({ projectPath, refresh, focus }: { projectPath: string; 
     setBranchesOpen(false);
     requestAnimationFrame(() => list.current?.querySelector(`[data-hash="${b.hash}"]`)?.scrollIntoView({ block: 'center' }));
   };
+  const onSwitched = () => {
+    onBranchChange?.();
+    void load();
+  };
 
   if (picked) return <CommitView projectPath={projectPath} c={picked} onBack={() => setPicked(null)} />;
 
@@ -101,7 +115,7 @@ export function GitView({ projectPath, refresh, focus }: { projectPath: string; 
         </div>
       ) : (
         <>
-          {branchesOpen && <BranchList graph={graph} onPick={showBranch} projectPath={projectPath} onSwitched={() => void load()} />}
+          {branchesOpen && <BranchList graph={graph} onPick={showBranch} projectPath={projectPath} onSwitched={onSwitched} />}
           {!graph.commits.length ? (
             <Empty icon={<GitCommitHorizontal />} title="Коммитов пока нет">
               История появится после первого коммита.
