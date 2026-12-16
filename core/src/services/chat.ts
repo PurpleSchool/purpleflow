@@ -239,7 +239,7 @@ export async function createChat(
 export function updateChat(
   k: Kernel,
   id: string,
-  patch: Partial<Pick<ChatFile, 'title' | 'agent' | 'model' | 'effort' | 'edits' | 'fullAccess' | 'dirs' | 'mockups'>>,
+  patch: Partial<Pick<ChatFile, 'title' | 'agent' | 'model' | 'effort' | 'edits' | 'fullAccess' | 'dirs' | 'mockups' | 'contextLimit'>>,
 ): ChatFile {
   const chat = must(k, id);
   if (patch.mockups !== undefined) {
@@ -259,6 +259,9 @@ export function updateChat(
   }
   if (patch.agent && patch.agent !== chat.agent) chat.agent = patch.agent;
   if (patch.model !== undefined) chat.model = patch.model.trim();
+  // 0 — снова «как в CLI»; меньше 20 тыс. агенту не хватит даже на системный промпт с инструментами.
+  if (patch.contextLimit !== undefined)
+    chat.contextLimit = patch.contextLimit > 0 ? Math.max(CONTEXT_LIMIT_MIN, Math.round(patch.contextLimit)) : undefined;
   // '' — снова «как в CLI»; уровень, которого новый агент не знает, сбрасывается.
   if (patch.effort !== undefined) chat.effort = patch.effort || undefined;
   chat.effort = effortFor(chat.agent, chat.effort);
@@ -520,15 +523,21 @@ export async function grantChatFullAccess(k: Kernel, id: string): Promise<void> 
   await sendChat(k, id, 'Включил полный доступ — повтори то, что не пустила песочница.');
 }
 
+/** Самый маленький «Максимальный контекст»: меньше агенту не хватит даже на системный промпт с инструментами. */
+export const CONTEXT_LIMIT_MIN = 20_000;
+
+/** Агенты, которых PurpleFlow сам просит сжать контекст командой /compact (кнопка и порог перед ходом). */
+const COMPACTS = new Set<string>(['claude', 'agy']);
+
 /**
  * Сжать контекст сессии claude (/compact): переписка остаётся, агент помнит её в пересказе, окно освобождается.
  * Ответом — уведомление о сжатии; сообщения, присланные во время сжатия, уходят следующим ходом.
  */
 export async function compactChat(k: Kernel, id: string): Promise<void> {
   const chat = must(k, id);
-  if (chat.agent !== 'claude' || chat.session?.agent !== 'claude')
+  if (!COMPACTS.has(chat.agent) || chat.session?.agent !== chat.agent)
     throw new Error(
-      chat.agent === 'claude' ? 'Сжимать пока нечего — сессия начнётся с первым сообщением' : `${chat.agent} сжимает контекст сам`,
+      COMPACTS.has(chat.agent) ? 'Сжимать пока нечего — сессия начнётся с первым сообщением' : `${chat.agent} сжимает контекст сам`,
     );
   if (k.chatBusy.has(id)) throw new Error('Агент отвечает — сожмите контекст после ответа');
   await drive(k, chat, true);
@@ -549,12 +558,28 @@ export function designCompactAt(s: { designCompactK?: number }): number {
   return typeof k === 'number' && k > 0 ? k * 1000 : DESIGN_COMPACT_AT;
 }
 
-/** Сжать перед ходом: сессия «Дизайна» у claude, и последний ответ оставил контекст больше порога. */
+/**
+ * Сжать перед ходом, если последний ответ оставил контекст больше порога:
+ * - agy с «Максимальным контекстом» — своей настройки порога у agy нет, сжимаем мы (с запасом: ход добавит своё);
+ * - сессия «Дизайна» у claude — свой порог (designCompactAt) или «Максимальный контекст» чата.
+ * claude, codex и opencode в обычном чате сжимают сами — им порог передан при запуске.
+ */
 export function needsCompact(chat: ChatFile, at = DESIGN_COMPACT_AT): boolean {
-  if (!chat.design || chat.agent !== 'claude' || chat.session?.agent !== 'claude') return false;
+  if (chat.session?.agent !== chat.agent) return false;
   // Последний ответ, а не последний с числом: у ответа-сжатия числа может не быть — иначе сжимали бы каждый ход.
   const last = [...chat.messages].reverse().find((m) => m.role === 'assistant' && !m.queued);
-  return (last?.info?.context ?? 0) > at;
+  const used = last?.info?.context ?? 0;
+  if (chat.agent === 'agy') return Boolean(chat.contextLimit) && used > chat.contextLimit! * AGY_MARGIN;
+  if (!chat.design || chat.agent !== 'claude') return false;
+  return used > (chat.contextLimit ?? at);
+}
+
+/** agy сжимаем заранее: на этой доле порога — следующий ход его не перескочит. */
+const AGY_MARGIN = 0.85;
+
+/** Окно модели из последнего ответа, который его сообщил. */
+function lastWindow(chat: ChatFile): number | undefined {
+  return [...chat.messages].reverse().find((m) => m.role === 'assistant' && m.info?.contextWindow)?.info?.contextWindow;
 }
 
 /** Ходы чата, пока есть очередь; compact — сначала сжать контекст. */
@@ -770,6 +795,8 @@ async function turn(k: Kernel, chat: ChatFile, batch: ChatMessage[], compact = f
       env: browser?.env ?? k.opts.env,
       model,
       effort,
+      // «Максимальный контекст» чата: агент сожмёт переписку, подходя к нему. Окно — из прошлых ответов (opencode).
+      ...(chat.contextLimit && agent === chat.agent ? { compactAt: chat.contextLimit, contextWindow: lastWindow(chat) } : {}),
       group: group(id),
       timeoutMs: 4 * 60 * 60_000,
       idleTimeoutMs: s.agentTimeoutMin * 60_000,

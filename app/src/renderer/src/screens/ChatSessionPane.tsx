@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Check, Copy, FoldVertical, Pencil } from 'lucide-react';
 import type { ChatFile, ChatSkill, McpEntry } from '@purpleflow/core';
 import { Button } from '../components/ui';
+import { Select } from '../components/Dropdown';
 import { bridge, cleanErr } from '../lib/api';
 import { chatSession, mcpStatus, type ChatSessionSummary } from '../lib/chatSession';
 import { shortPath, tokens, when } from '../lib/format';
@@ -65,7 +66,7 @@ function CopyValue({ value }: { value: string }) {
   );
 }
 
-/** «Сжать контекст»: /compact в сессии claude — переписка остаётся, агент помнит её в пересказе. */
+/** «Сжать контекст»: /compact в сессии claude или agy — переписка остаётся, агент помнит её в пересказе. */
 function CompactButton({ chat, busy }: { chat: ChatFile; busy: boolean }) {
   const [compacting, setCompacting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -73,7 +74,8 @@ function CompactButton({ chat, busy }: { chat: ChatFile; busy: boolean }) {
   useEffect(() => {
     if (!busy) setCompacting(false);
   }, [busy]);
-  if (chat.agent !== 'claude' || chat.session?.agent !== 'claude') return null;
+  // /compact понимают claude и agy; codex и opencode сжимают только сами.
+  if ((chat.agent !== 'claude' && chat.agent !== 'agy') || chat.session?.agent !== chat.agent) return null;
   return (
     <>
       <Button
@@ -96,6 +98,48 @@ function CompactButton({ chat, busy }: { chat: ChatFile; busy: boolean }) {
       </Button>
       {error && <p className="ses-note">{error}</p>}
     </>
+  );
+}
+
+/** Пороги «Максимального контекста», токенов; 0 — как в CLI. */
+const LIMITS = [0, 50_000, 100_000, 150_000, 200_000, 300_000, 400_000, 600_000];
+
+/**
+ * «Максимальный контекст»: подходя к нему, агент сжимает переписку — раньше, чем по своему окну. Короче контекст —
+ * быстрее и дешевле каждый шаг, но агент раньше забывает подробности начала работы.
+ */
+function ContextLimit({ chat, window }: { chat: ChatFile; window?: number }) {
+  const [error, setError] = useState<string | null>(null);
+  const cur = chat.contextLimit ?? 0;
+  // Больше окна модели порог не нужен — сжатие и так случится раньше.
+  const options = LIMITS.filter((v) => v === 0 || v === cur || !window || v < window).map((v) => ({
+    value: v,
+    label: v ? `${tokens(v)} токенов` : 'как в CLI',
+  }));
+  const how = !cur
+    ? 'Агент сжимает переписку сам, когда заполнит окно модели.'
+    : chat.agent === 'agy'
+      ? 'agy не умеет менять свой порог — PurpleFlow сожмёт переписку перед следующим сообщением, подходя к нему.'
+      : chat.agent === 'opencode' && !window
+        ? 'opencode задаёт порог долей окна — заработает после первого ответа, когда размер окна станет известен.'
+        : 'Агент сам сожмёт переписку, подходя к этому порогу, — и посреди длинного ответа тоже.';
+  return (
+    <div className="ses-limit">
+      <Row label="Сжимать при">
+        <Select<number>
+          value={cur}
+          options={options}
+          ariaLabel="Максимальный контекст"
+          title="Подходя к этому порогу, агент сжимает переписку"
+          onChange={(v) => {
+            setError(null);
+            bridge.core.updateChat(chat.id, { contextLimit: v }).catch((e) => setError(cleanErr(e)));
+          }}
+        />
+      </Row>
+      <p className="ses-hint">{how}</p>
+      {error && <p className="ses-note">{error}</p>}
+    </div>
   );
 }
 
@@ -138,6 +182,7 @@ function ContextCard({ s, chat, busy }: { s: ChatSessionSummary; chat: ChatFile;
               : 'Появится после первого ответа агента.'}
         </p>
       )}
+      <ContextLimit chat={chat} window={c?.window} />
     </section>
   );
 }

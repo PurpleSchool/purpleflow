@@ -106,12 +106,24 @@ export const LIMITED_BASH: Record<string, 'allow' | 'deny'> = {
   ),
 };
 
+/** compaction.buffer для порога at при окне window: «35%» — свободная доля, 1–99 %; не задать — undefined. */
+export function opencodeBuffer(at?: number, window?: number): string | undefined {
+  if (!at || !window || at >= window) return undefined;
+  return `${Math.min(99, Math.max(1, Math.round((1 - at / window) * 100)))}%`;
+}
+
 /**
  * Конфиг поверх настроек пользователя (OPENCODE_CONFIG_CONTENT): права только для чтения
  * и провайдер AI-прокси. Файлы конфигурации opencode PurpleFlow не меняет.
  */
-export function opencodeConfig(o: Pick<OpencodeOptions, 'readOnly' | 'limited' | 'proxy' | 'model' | 'mcp'>): string | undefined {
+export function opencodeConfig(
+  o: Pick<OpencodeOptions, 'readOnly' | 'limited' | 'proxy' | 'model' | 'mcp' | 'compactAt' | 'contextWindow'>,
+): string | undefined {
   const cfg: Record<string, unknown> = {};
+  // Порог сжатия: opencode держит свободной долю окна (compaction.buffer, «20%» — сжать на 80 %). Окно знаем из
+  // прошлых ходов; до первого хода — как у opencode.
+  const free = opencodeBuffer(o.compactAt, o.contextWindow);
+  if (free) cfg.compaction = { buffer: free };
   // Доп. MCP (дизайн PurpleFlow) — только на этот запуск, поверх серверов пользователя.
   if (o.mcp?.length) cfg.mcp = Object.fromEntries(o.mcp.map((m) => [m.name, { type: 'remote', url: m.url, enabled: true }]));
   if (o.readOnly) cfg.permission = { edit: 'deny', bash: READ_ONLY_BASH };

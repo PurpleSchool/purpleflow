@@ -2328,6 +2328,19 @@ body.is-side-resizing webview {
 .ses-card > .ses-hint {
   margin: 0;
 }
+/* «Сжимать при»: порог под числом контекста, отделён линией. */
+.ses-limit {
+  margin-top: var(--s-4);
+  padding-top: var(--s-3);
+  border-top: 1px solid var(--line);
+}
+.ses-limit .ses-row {
+  align-items: center;
+}
+.ses-limit > .ses-hint {
+  margin: var(--s-1) 0 0;
+  line-height: 1.5;
+}
 .ses-note {
   margin: var(--s-3) 0 0;
   color: var(--text-2);

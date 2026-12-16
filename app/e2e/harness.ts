@@ -17,7 +17,7 @@ export interface Sandbox {
   repo: string;
   git: (...args: string[]) => string;
   /** Промпты, с которыми окно вызывало фейковый claude. */
-  calls: () => { args: string[]; prompt: string }[];
+  calls: () => { args: string[]; prompt: string; compactWindow?: string }[];
   cleanup: () => void;
 }
 

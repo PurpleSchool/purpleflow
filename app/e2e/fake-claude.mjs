@@ -54,7 +54,9 @@ if (process.argv.includes('--input-format')) {
 if (process.env.FAKE_CLAUDE_DELAY_MS) await new Promise((r) => setTimeout(r, Number(process.env.FAKE_CLAUDE_DELAY_MS)));
 const opt = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : '');
 const sys = opt('--append-system-prompt');
-if (process.env.FAKE_CLAUDE_LOG) fs.appendFileSync(process.env.FAKE_CLAUDE_LOG, `${JSON.stringify({ args, prompt })}\n`);
+// Окно авто-сжатия («Максимальный контекст» чата) — чтобы тест видел, что порог дошёл до CLI.
+const compactWindow = process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW;
+if (process.env.FAKE_CLAUDE_LOG) fs.appendFileSync(process.env.FAKE_CLAUDE_LOG, `${JSON.stringify({ args, prompt, compactWindow })}\n`);
 // КОНЧИЛИСЬ_ТОКЕНЫ — прокси отказал: на балансе PurpleSchool нет токенов (как настоящий ответ 402).
 if (/КОНЧИЛИСЬ_ТОКЕНЫ/.test(prompt)) {
   process.stderr.write('API Error: 402 {"error":{"message":"Insufficient credit balance"}}\n');

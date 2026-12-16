@@ -278,6 +278,21 @@ test('чат: панель под полем ввода, таблица и бл�
     await expect(ses.locator('.ses-ctx-num')).toHaveText('9 тыс. из 200 тыс.');
     await expect(ses.getByText('В этой сессии контекст уже сжимался.')).toBeVisible();
     expect(box.calls().at(-1)?.prompt).toBe('/compact');
+
+    // «Сжимать при»: порог уходит claude окном авто-сжатия; «как в CLI» — снова без него.
+    expect(box.calls().at(-1)?.compactWindow).toBeUndefined();
+    await ses.getByRole('button', { name: 'Максимальный контекст' }).click();
+    await page.getByRole('option', { name: '100 тыс. токенов' }).click();
+    await expect(ses.getByRole('button', { name: 'Максимальный контекст' })).toContainText('100 тыс.');
+    await expect(ses).toContainText('Агент сам сожмёт переписку, подходя к этому порогу');
+    // Порог больше окна (200 тыс.) не предлагаем.
+    await ses.getByRole('button', { name: 'Максимальный контекст' }).click();
+    await expect(page.getByRole('option', { name: '300 тыс. токенов' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await page.locator('.chat-compose textarea').fill('Ещё вопрос');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => box.calls().at(-1)?.prompt ?? '').toContain('Ещё вопрос');
+    expect(box.calls().at(-1)?.compactWindow).toBe('100000');
     expect(box.calls().at(-1)?.args.join(' ')).toMatch(/--resume /);
 
     // Удалить MCP-сервер прямо из сессии: два шага, агент подхватит при следующем запуске.

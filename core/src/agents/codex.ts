@@ -66,6 +66,7 @@ export function codexArgs(
     | 'mcp'
     | 'addDirs'
     | 'noProjectDocs'
+    | 'compactAt'
   >,
   extra: { schemaFile?: string; lastFile: string },
 ): string[] {
@@ -97,6 +98,8 @@ export function codexArgs(
   // Другие папки (репозитории проекта, папки чата) — записываемые наравне с рабочей; через -c, потому что у resume нет --add-dir.
   if (o.sandbox === 'workspace-write' && o.addDirs?.length)
     args.push('-c', `sandbox_workspace_write.writable_roots=${JSON.stringify(o.addDirs)}`);
+  // Порог авто-сжатия в токенах: работает и при resume (через -c).
+  if (o.compactAt) args.push('-c', `model_auto_compact_token_limit=${Math.round(o.compactAt)}`);
   if (o.model) args.push('-m', o.model);
   if (o.effort) args.push('-c', `model_reasoning_effort="${o.effort}"`);
   // AGENTS.md проекта — не в контекст (сессия дизайна).

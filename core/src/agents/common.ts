@@ -34,6 +34,13 @@ export interface AgentRunOptions {
   model?: string;
   /** Уровень рассуждений; нет — как в настройках CLI. claude: --effort, codex: model_reasoning_effort. */
   effort?: string;
+  /**
+   * Сжимать контекст, когда он подходит к этому числу токенов (чат: «Максимальный контекст»). Нет — как в CLI.
+   * claude: CLAUDE_CODE_AUTO_COMPACT_WINDOW, codex: model_auto_compact_token_limit, opencode: compaction.buffer.
+   */
+  compactAt?: number;
+  /** Окно модели, токенов (из прошлых ходов): opencode задаёт порог долей окна. */
+  contextWindow?: number;
   timeoutMs: number;
   /** Остановить агента, если он столько молчит; общий timeoutMs — жёсткий потолок. */
   idleTimeoutMs?: number;

@@ -174,9 +174,11 @@ export function isPurpleSchoolProxy(url: string): boolean {
   }
 }
 
-export function claudeEnv(o: Pick<AgentRunOptions, 'env' | 'proxy' | 'claudeAuth' | 'media'>): NodeJS.ProcessEnv {
+export function claudeEnv(o: Pick<AgentRunOptions, 'env' | 'proxy' | 'claudeAuth' | 'media' | 'compactAt'>): NodeJS.ProcessEnv {
   const env = cleanEnv(o.env);
   if (o.media?.key) env[MEDIA_KEY_ENV] = o.media.key;
+  // Окно для авто-сжатия меньше настоящего: claude сожмёт переписку, подходя к нему.
+  if (o.compactAt) env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = String(Math.round(o.compactAt));
   if (o.proxy?.baseUrl) {
     // Прокси PurpleSchool проверяет ключ в заголовке x-api-key — его claude отправляет из ANTHROPIC_API_KEY.
     env.ANTHROPIC_BASE_URL = o.proxy.baseUrl;
