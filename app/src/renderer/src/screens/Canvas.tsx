@@ -869,7 +869,7 @@ function CanvasEditor({ chatId }: { chatId: string }) {
   return (
     <div
       className={`screen canvas-editor ${side ? 'has-side' : ''}`}
-      style={{ ['--canvas-side-w' as string]: `${paneW}px`, ['--canvas-tabs-w' as string]: hasBrowser ? '320px' : '220px' }}
+      style={{ ['--canvas-side-w' as string]: `${paneW}px`, ['--canvas-tabs-w' as string]: hasBrowser ? '262px' : '220px' }}
     >
       {/* Левая панель — «Файлы» (перетаскивание на доску) и «Чат» (лента; поле ввода — внизу поверх доски). */}
       {/* Свёрнута — остаются вкладки с названиями (как в «Дизайне»): нажатие открывает панель. */}
@@ -877,7 +877,7 @@ function CanvasEditor({ chatId }: { chatId: string }) {
         <div className="canvas-tabs" role="tablist" aria-label="Панели доски">
           <SideTab id="chat" active={side} onOpen={setSide} icon={<MessagesSquare size={14} />} label="Чат" live={working} />
           <SideTab id="files" active={side} onOpen={setSide} icon={<FolderTree size={14} />} label="Файлы" />
-          {hasBrowser && <SideTab id="browser" active={side} onOpen={setSide} icon={<Globe size={14} />} label="Браузер" />}
+          {hasBrowser && <SideTab id="browser" active={side} onOpen={setSide} icon={<Globe size={14} />} label="Браузер" iconOnly />}
           <button
             type="button"
             className="canvas-tabs-close"
@@ -1311,6 +1311,7 @@ function SideTab({
   icon,
   label,
   live,
+  iconOnly = false,
 }: {
   id: Side;
   active: Side | null;
@@ -1318,17 +1319,21 @@ function SideTab({
   icon: ReactNode;
   label: string;
   live?: boolean;
+  /** Только значком (название — подсказкой), как «Браузер» в «Дизайне». */
+  iconOnly?: boolean;
 }) {
   return (
     <button
       type="button"
       role="tab"
       aria-selected={active === id}
-      className={active === id ? 'is-on' : ''}
+      className={`${active === id ? 'is-on' : ''} ${iconOnly ? 'is-icon' : ''}`}
+      aria-label={iconOnly ? label : undefined}
+      title={iconOnly ? label : undefined}
       onClick={() => onOpen(active === id ? null : id)}
     >
       {icon}
-      <span>{label}</span>
+      {!iconOnly && <span>{label}</span>}
       {live && <span className="tab-live" aria-label="Агент работает" />}
     </button>
   );

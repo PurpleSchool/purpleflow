@@ -11,6 +11,7 @@ import {
   FolderSearch,
   Maximize,
   MessagesSquare,
+  Globe,
   Palette,
   Minus,
   PanelRightOpen,
@@ -25,6 +26,9 @@ import {
   Undo2,
   X,
 } from 'lucide-react';
+import { ChatWebPane, useChatBrowserAvailable } from '../components/ChatWebPane';
+import { useChatWeb } from '../lib/chatWeb';
+import { formatPick, pickLabel } from '../lib/pickElement';
 import {
   affectedRoots,
   applyOps,
@@ -271,6 +275,8 @@ function DesignEditor({ chatId }: { chatId: string }) {
   const props = usePaneWidth(PROPS_W_KEY, 288, 248, 440, 'left');
   // Боковые панели сворачиваются — холст занимает их место; выбор запоминается.
   const [propsHidden, toggleProps] = useHidden(PROPS_HIDDEN_KEY);
+  // Свойства — только у выделенного: нет выделения — панель уезжает (и холст шире); свернул человек — тоже скрыта.
+  const propsOff = propsHidden || !selected;
   const layersRef = useRef<HTMLElement>(null);
   /** Ветки дерева, которые человек раскрыл или свернул сам (по адресу узла); остальные — по выделению. */
   const [toggled, setToggled] = useState<Map<string, boolean>>(() => new Map());
@@ -527,7 +533,7 @@ function DesignEditor({ chatId }: { chatId: string }) {
   const [side, setSideState] = useState<SidePanel | null>(() => {
     try {
       const v = localStorage.getItem(SIDE_KEY);
-      return v === 'none' ? null : v === 'chat' || v === 'system' ? v : 'layers';
+      return v === 'none' ? null : v === 'chat' || v === 'system' || v === 'browser' ? v : 'layers';
     } catch {
       return 'layers';
     }
@@ -542,10 +548,23 @@ function DesignEditor({ chatId }: { chatId: string }) {
     }
   };
   const openChat = () => setSide('chat');
+  // Браузер агента — вкладкой панели, как на холсте: открыл агент новую вкладку — показываем её.
+  const hasBrowser = useChatBrowserAvailable();
+  const agentOpened = useChatWeb(chatId).agentOpened;
+  const seenOpened = useRef(agentOpened);
+  useEffect(() => {
+    if (agentOpened > seenOpened.current && side !== 'browser') setSide('browser');
+    seenOpened.current = agentOpened;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [agentOpened]);
+  /** «Указать элемент» в браузере — указателем в поле ввода чата. */
+  const [insert, setInsert] = useState<{ refs: { label: string; full: string }[]; n: number } | null>(null);
+  /** Ширина левой панели: страницам в браузере нужно место — не уже 520. */
+  const sideW = side === 'browser' && hasBrowser ? Math.max(layers.width, 520) : layers.width;
   // Панели лежат поверх холста: сколько его закрыто слева и справа — для «вписать», таблетки масштаба и всплывашки.
   const insets = {
-    left: side ? GAP + layers.width + GAP : GAP,
-    right: propsHidden ? GAP : props.width + GAP * 2,
+    left: side ? GAP + sideW + GAP : GAP,
+    right: propsOff ? GAP : props.width + GAP * 2,
     top: 64,
     bottom: 80,
   };
@@ -1233,13 +1252,13 @@ function DesignEditor({ chatId }: { chatId: string }) {
   return (
     <div className="screen design-editor">
       <div
-        className={`design-body ${propsHidden ? 'is-props-hidden' : ''} ${side ? '' : 'is-layers-hidden'}`}
+        className={`design-body ${propsOff ? 'is-props-hidden' : ''} ${side ? '' : 'is-layers-hidden'} ${side === 'browser' && hasBrowser ? 'is-browser-open' : ''}`}
         style={{
-          ['--design-layers-w' as string]: `${layers.width}px`,
+          ['--design-layers-w' as string]: `${sideW}px`,
           ['--design-props-w' as string]: `${props.width}px`,
           ['--inset-left' as string]: `${insets.left}px`,
           // Верхняя таблетка не должна наезжать на вкладки, даже когда панель закрыта.
-          ['--dock-left' as string]: `${Math.max(insets.left, GAP + TABS_CLOSED_W + GAP)}px`,
+          ['--dock-left' as string]: `${Math.max(insets.left, GAP + TABS_CLOSED_W + (hasBrowser ? TAB_ICON_W : 0) + GAP)}px`,
           ['--inset-right' as string]: `${insets.right}px`,
         }}
       >
@@ -1247,13 +1266,14 @@ function DesignEditor({ chatId }: { chatId: string }) {
           active={side}
           count={doc?.children.length}
           working={working}
+          browser={Boolean(hasBrowser)}
           onOpen={(v) => setSide(side === v ? null : v)}
           onClose={() => setSide(null)}
         />
         <div className="design-layers-wrap" aria-hidden={!side || undefined}>
           <aside
             className="design-layers run-main"
-            aria-label={side === 'chat' ? 'Чат' : side === 'system' ? 'Система' : 'Слои'}
+            aria-label={side === 'chat' ? 'Чат' : side === 'system' ? 'Система' : side === 'browser' ? 'Браузер' : 'Слои'}
             ref={layersRef}
           >
             <div className="design-side-pane" hidden={side !== 'layers'}>
@@ -1305,6 +1325,7 @@ function DesignEditor({ chatId }: { chatId: string }) {
                 chatId={chatId}
                 embedded
                 layout={chatShown ? 'full' : 'feed'}
+                insert={chatShown ? insert : undefined}
                 onMessages={setMessages}
                 messageExtra={(m) =>
                   file && turns.includes(m.id) && !m.pending ? (
@@ -1316,6 +1337,17 @@ function DesignEditor({ chatId }: { chatId: string }) {
                 }
               />
             </div>
+            {/* Браузер общий с агентом сессии: видно, что он открывает; «Указать элемент» — указателем в чат. */}
+            {hasBrowser && (
+              <div className="design-side-pane design-side-browser" hidden={side !== 'browser'}>
+                <ChatWebPane
+                  chatId={chatId}
+                  canRun={false}
+                  busy={working}
+                  onPick={(el) => setInsert((cur) => ({ refs: [{ label: pickLabel(el), full: formatPick(el) }], n: (cur?.n ?? 0) + 1 }))}
+                />
+              </div>
+            )}
             <div className="design-side-pane design-side-system" hidden={side !== 'system'}>
               <DesignSystem
                 mock={raw.current}
@@ -1568,7 +1600,8 @@ function DesignEditor({ chatId }: { chatId: string }) {
               )}
             </div>
           </div>
-          {propsHidden && (
+          {/* Свернул человек — вернуть кнопкой; без выделения свойств нет, и кнопки тоже. */}
+          {propsHidden && selected && (
             <button
               type="button"
               className="design-props-open"
@@ -1588,7 +1621,7 @@ function DesignEditor({ chatId }: { chatId: string }) {
           {/* Поле ввода — одной строкой внизу холста, пока панель «Чат» закрыта; открыта — поле в ней, под лентой. */}
           {!chatShown && (
             <div className={`design-compose ${working ? 'is-working' : ''}`}>
-              <ChatScreen chatId={chatId} embedded layout="pill" />
+              <ChatScreen chatId={chatId} embedded layout="pill" insert={insert} />
             </div>
           )}
           {/* Чат не на виду — ответ агента всплывает над полем и сам прячется. */}
@@ -1624,7 +1657,7 @@ function DesignEditor({ chatId }: { chatId: string }) {
         </div>
 
         {/* Свойства выбранного — колонкой справа: тянется за левый край, сворачивается. */}
-        <div className="design-props" aria-hidden={propsHidden || undefined}>
+        <div className="design-props" aria-hidden={propsOff || undefined}>
           <PaneHandle side="left" label="Ширина панели свойств" handle={props.handle} />
           <Inspector
             node={selected}
@@ -1645,28 +1678,33 @@ function DesignEditor({ chatId }: { chatId: string }) {
   );
 }
 
-type SidePanel = 'layers' | 'chat' | 'system';
+type SidePanel = 'layers' | 'chat' | 'system' | 'browser';
 
 /** Зазор между карточками экрана — как у панелей чата. */
 const GAP = 12;
 /** Ширина вкладок, пока панель закрыта. */
 const TABS_CLOSED_W = 276;
+/** Вкладка «Браузер» — только значком: четыре подписи не помещаются в ширину панели. */
+const TAB_ICON_W = 40;
 
 /** Вкладки над левой панелью: подложка выбранной переезжает, повторное нажатие закрывает панель. */
 function SideTabs({
   active,
   count,
   working,
+  browser = false,
   onOpen,
   onClose,
 }: {
   active: SidePanel | null;
   count?: number;
   working: boolean;
+  /** Есть браузер чата — вкладка «Браузер» значком в конце. */
+  browser?: boolean;
   onOpen: (p: SidePanel) => void;
   onClose: () => void;
 }) {
-  const items: { id: SidePanel; label: string; icon: ReactNode; extra?: ReactNode }[] = [
+  const items: { id: SidePanel; label: string; icon: ReactNode; extra?: ReactNode; iconOnly?: boolean }[] = [
     {
       id: 'layers',
       label: 'Слои',
@@ -1686,6 +1724,7 @@ function SideTabs({
       extra: working ? <span className="tab-live" aria-label="Агент работает" /> : null,
     },
     { id: 'system', label: 'Система', icon: <Palette size={14} /> },
+    ...(browser ? [{ id: 'browser' as const, label: 'Браузер', icon: <Globe size={14} />, iconOnly: true }] : []),
   ];
   const at = items.findIndex((it) => it.id === active);
   // Вкладки шириной по содержимому («Слои 394» не прижимается к краю), поэтому подложка выбранной — по её кнопке.
@@ -1706,7 +1745,7 @@ function SideTabs({
   }, [at, label, working]);
   return (
     <div className="design-tabs">
-      <div className="design-tabs-seg" ref={seg} role="tablist" aria-label="Панели макета">
+      <div className={`design-tabs-seg ${browser ? 'has-icon-tab' : ''}`} ref={seg} role="tablist" aria-label="Панели макета">
         <span
           className="design-tabs-thumb"
           style={{ transform: `translateX(${thumb.x}px)`, width: thumb.w || undefined }}
@@ -1719,11 +1758,12 @@ function SideTabs({
             role="tab"
             aria-selected={active === it.id}
             aria-label={it.label}
-            className={active === it.id ? 'is-on' : ''}
+            className={`${active === it.id ? 'is-on' : ''} ${it.iconOnly ? 'is-icon' : ''}`}
+            title={it.iconOnly ? it.label : undefined}
             onClick={() => onOpen(it.id)}
           >
             {it.icon}
-            <span>{it.label}</span>
+            {!it.iconOnly && <span>{it.label}</span>}
             {it.extra}
           </button>
         ))}

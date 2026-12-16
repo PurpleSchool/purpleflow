@@ -1,4 +1,6 @@
 import fs from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { launch, makeSandbox, openRepoProject, quit } from './harness';
@@ -134,8 +136,22 @@ test('дизайн: «Создать → Дизайн», макет из про�
       .click();
     const layers = page.getByRole('list', { name: 'Слои' });
     await expect(layers).toContainText('Заголовок');
+    const body = page.locator('.design-body');
     await layers.getByRole('button', { name: /Кнопка/ }).click();
     const inspector = page.getByRole('complementary', { name: 'Свойства' });
+    // Панель свойств — только у выделенного: сняли выделение (Esc) — уехала, выделили снова — вернулась.
+    await expect(body).not.toHaveClass(/is-props-hidden/);
+    await page.locator('canvas.design-canvas').focus();
+    await page.keyboard.press('Escape');
+    await expect(body).toHaveClass(/is-props-hidden/);
+    await expect(page.getByRole('button', { name: 'Показать панель свойств' })).toHaveCount(0);
+    // Без выделения ветка в слоях свернулась — выделяем снова через фрейм.
+    await page
+      .locator('.design-frames')
+      .getByRole('button', { name: /Главная/ })
+      .click();
+    await layers.getByRole('button', { name: /Кнопка/ }).click();
+    await expect(body).not.toHaveClass(/is-props-hidden/);
     await expect(inspector.getByLabel('Имя')).toHaveValue('Кнопка');
     await expect(inspector.getByLabel('Ширина', { exact: true })).toHaveValue('200');
     await expect(inspector.getByLabel('Высота', { exact: true })).toHaveValue('48');
@@ -1774,6 +1790,74 @@ test('дизайн: ушли в чат и вернулись — холст на
     expect(await canvas.getAttribute('data-cam')).toBe(cam);
   } finally {
     await quit(l);
+  }
+});
+
+test('дизайн: вкладка «Браузер» в панели макета — как на доске: страница, «Указать элемент» указателем в поле ввода', async () => {
+  const box = makeSandbox();
+  fs.mkdirSync(path.join(box.repo, 'design'));
+  fs.writeFileSync(path.join(box.repo, 'design', 'landing.pen'), JSON.stringify(PEN, null, 2));
+  const server = http.createServer((_q, r) =>
+    r
+      .writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+      .end('<body style="margin:0"><a href="/x" style="display:inline-block;margin:20px;padding:160px;background:#fcc">Создать</a></body>'),
+  );
+  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+  const port = (server.address() as AddressInfo).port;
+  const l = await launch(box, { PURPLEFLOW_CHAT_BROWSER: 'on' });
+  const { page } = l;
+  try {
+    await page.getByRole('button', { name: 'Проекты' }).click();
+    await openRepoProject(page);
+    await page.getByRole('button', { name: 'Создать', exact: true }).first().click();
+    await page.getByRole('menuitem', { name: /Дизайн/ }).click();
+    await page
+      .getByRole('list', { name: 'Макеты в проекте' })
+      .getByRole('button', { name: /landing\.pen/ })
+      .click();
+    await expect(page.locator('canvas.design-canvas')).toBeVisible();
+
+    // «Браузер» — четвёртая вкладка панели (значком); панель для страницы — не уже 520.
+    const tab = page.getByRole('tablist', { name: 'Панели макета' }).getByRole('tab', { name: 'Браузер', exact: true });
+    await tab.click();
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    const web = page.locator('.design-side-browser');
+    await expect(web).toBeVisible();
+    await expect.poll(async () => (await page.locator('.design-layers').boundingBox())!.width).toBeGreaterThanOrEqual(520);
+    await web.getByLabel('Адрес').fill(`127.0.0.1:${port}`);
+    await web.getByLabel('Адрес').press('Enter');
+    const view = page.locator('webview');
+    await expect
+      .poll(() => view.evaluate((w: Electron.WebviewTag) => !w.isLoading() && w.getURL()).catch(() => ''), { timeout: 15_000 })
+      .toContain(String(port));
+    // Страница — над панелью: слой окна совпадает с местом браузера.
+    const slot = (await web.locator('.chatweb-slot').boundingBox())!;
+    await expect.poll(async () => Math.abs((await view.boundingBox())!.x - slot.x)).toBeLessThan(4);
+    // Поле ввода внизу холста не заходит под панель со страницей.
+    await expect
+      .poll(async () => (await page.locator('.design-compose .chat-compose').boundingBox())!.x)
+      .toBeGreaterThanOrEqual(slot.x + slot.width);
+    if (process.env.PURPLEFLOW_SHOTS) {
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: path.join(process.env.PURPLEFLOW_SHOTS, 'pf-design-browser.png') });
+    }
+
+    // «Указать элемент» — указателем в поле ввода внизу холста.
+    await web.getByRole('button', { name: 'Указать элемент' }).click();
+    await expect(web.getByText(/Наведите на элемент/)).toBeVisible();
+    const vb = (await view.boundingBox())!;
+    await page.mouse.move(vb.x + 150, vb.y + 140);
+    await page.mouse.move(vb.x + 160, vb.y + 145);
+    await page.mouse.click(vb.x + 160, vb.y + 145);
+    await expect(page.locator('.design-compose textarea')).toHaveValue('⌖Ссылка «Создать» ');
+
+    // Другая вкладка — страница уходит из окна вместе с панелью браузера.
+    await panel(page, 'Слои');
+    await expect(page.locator('.chatweb-layer.is-shown')).toHaveCount(0);
+    expect(l.errors).toEqual([]);
+  } finally {
+    await quit(l);
+    server.close();
   }
 });
 

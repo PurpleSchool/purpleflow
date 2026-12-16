@@ -792,6 +792,14 @@ body.is-scrubbing {
 .design-side-pane > * {
   flex: none;
 }
+/* Браузер в панели: страница во всю высоту, без своей карточки — как на холсте. */
+.design-side-pane.design-side-browser {
+  margin: 0 -2px -2px;
+}
+.design-side-pane.design-side-browser > * {
+  flex: 1;
+  min-height: 0;
+}
 .design-side-pane > .design-tree {
   flex: 1;
 }
@@ -1388,6 +1396,16 @@ body.is-scrubbing {
   grid-template-columns: repeat(3, minmax(max-content, 1fr));
   height: 100%;
 }
+/* Четвёртая вкладка — «Браузер» значком в конце. */
+.design-tabs-seg.has-icon-tab {
+  grid-template-columns: repeat(3, minmax(max-content, 1fr)) 40px;
+}
+.design-tabs-seg button.is-icon {
+  padding: 0;
+}
+.design-tabs:has(.has-icon-tab) {
+  width: 316px;
+}
 .design-tabs-thumb {
   position: absolute;
   inset: 0 auto 0 0;
@@ -1725,6 +1743,12 @@ body.is-scrubbing {
 }
 .design-compose > .chat-screen {
   flex: 1;
+}
+/* Открыт браузер: страница лежит в слое окна поверх всего — поле ввода встаёт правее панели, а не под страницу. */
+.design-body.is-browser-open .design-compose {
+  left: calc(var(--inset-left) + 12px);
+  width: min(680px, calc(100% - var(--inset-left) - 24px));
+  transform: none;
 }
 .design-chat-bar {
   left: 50%;
