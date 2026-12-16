@@ -78,3 +78,29 @@ test('summarize и chatSummary: last — итог последнего заве�
   );
   assert.equal(chatSummary(c([{ role: 'assistant', stopped: true }, { role: 'user' }]), false).last, 'error');
 });
+
+test('chatSummary и reducer: порядок — по последнему сообщению человека, ответы агента сессию не поднимают', () => {
+  const file = (id: string, userAt: string | null, updatedAt: string) =>
+    ({
+      id,
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt,
+      messages: [...(userAt ? [{ role: 'user', at: userAt }] : []), { role: 'assistant', at: updatedAt, pending: true }],
+    }) as unknown as ChatFile;
+  // Нет сообщений человека — когда чат заведён.
+  assert.equal(chatSummary(file('n', null, '2026-01-05T00:00:00Z'), false).activeAt, '2026-01-01T00:00:00Z');
+  // Две сессии работают: a написана позже b; ответ b обновил чат последним — порядок прежний.
+  let s = reducer(state({}), { t: 'chat', chat: chatSummary(file('b', '2026-01-02T10:00:00Z', '2026-01-02T10:00:00Z'), true) });
+  s = reducer(s, { t: 'chat', chat: chatSummary(file('a', '2026-01-02T11:00:00Z', '2026-01-02T11:00:00Z'), true) });
+  s = reducer(s, { t: 'chat', chat: chatSummary(file('b', '2026-01-02T10:00:00Z', '2026-01-02T12:00:00Z'), true) });
+  assert.deepEqual(
+    s.chats.map((c) => c.id),
+    ['a', 'b'],
+  );
+  // Человек написал в b — она наверху.
+  s = reducer(s, { t: 'chat', chat: chatSummary(file('b', '2026-01-02T13:00:00Z', '2026-01-02T13:00:00Z'), true) });
+  assert.deepEqual(
+    s.chats.map((c) => c.id),
+    ['b', 'a'],
+  );
+});

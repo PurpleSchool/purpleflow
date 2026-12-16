@@ -146,6 +146,7 @@ export function chatSummary(c: ChatFile, busy: boolean): ChatSummary {
     projectPath: c.projectPath,
     agent: c.agent,
     updatedAt: c.updatedAt,
+    activeAt: [...c.messages].reverse().find((m) => m.role === 'user')?.at ?? c.createdAt ?? c.updatedAt,
     busy,
     last,
     ...(c.titling ? { titling: true } : {}),
@@ -165,7 +166,7 @@ export function listChats(k: Kernel): ChatSummary[] {
     .map((f) => read(k, f.slice(0, -5)))
     .filter((c): c is ChatFile => Boolean(c))
     .map((c) => chatSummary(c, k.chatBusy.has(c.id)))
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    .sort((a, b) => b.activeAt.localeCompare(a.activeAt));
 }
 
 export function getChat(k: Kernel, id: string): { chat: ChatFile; busy: boolean } | null {

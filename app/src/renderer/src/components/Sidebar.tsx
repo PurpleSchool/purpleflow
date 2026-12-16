@@ -159,7 +159,7 @@ function groupItems(runs: RunSummary[], chats: ChatSummary[], by: GroupBy = 'dat
   const waiting = runs.filter((r) => r.status === 'waiting');
   const rest: Item[] = [
     ...runs.filter((r) => r.status !== 'waiting').map((r) => ({ kind: 'run' as const, at: r.createdAt, run: r })),
-    ...chats.map((c) => ({ kind: 'chat' as const, at: c.updatedAt, chat: c })),
+    ...chats.map((c) => ({ kind: 'chat' as const, at: c.activeAt ?? c.updatedAt, chat: c })),
   ].sort((a, b) => b.at.localeCompare(a.at));
   const laid = arrange(
     rest.map((it) => ({ key: itemKey(it), it })),

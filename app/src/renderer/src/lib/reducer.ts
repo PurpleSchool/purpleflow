@@ -80,6 +80,7 @@ export function chatSummary(c: ChatFile, busy: boolean): ChatSummary {
     projectPath: c.projectPath,
     agent: c.agent,
     updatedAt: c.updatedAt,
+    activeAt: [...c.messages].reverse().find((m) => m.role === 'user')?.at ?? c.createdAt ?? c.updatedAt,
     busy,
     last,
     ...(c.titling ? { titling: true } : {}),
@@ -106,7 +107,12 @@ export function reducer(s: State, a: Action): State {
     case 'chats':
       return { ...s, chats: a.chats };
     case 'chat':
-      return { ...s, chats: [a.chat, ...s.chats.filter((c) => c.id !== a.chat.id)].sort((x, y) => y.updatedAt.localeCompare(x.updatedAt)) };
+      return {
+        ...s,
+        chats: [a.chat, ...s.chats.filter((c) => c.id !== a.chat.id)].sort((x, y) =>
+          (y.activeAt ?? y.updatedAt).localeCompare(x.activeAt ?? x.updatedAt),
+        ),
+      };
     case 'chatDeleted': {
       const view: View =
         s.view.name === 'chat' && s.view.chatId === a.chatId

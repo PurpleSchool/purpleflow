@@ -137,7 +137,7 @@ export function CommandPalette({ onClose: closeNow, actions }: { onClose: () => 
     // История — свежие сверху: чаты и задачи вместе.
     const history = [
       ...state.chats.map((c) => ({
-        at: c.updatedAt,
+        at: c.activeAt ?? c.updatedAt,
         item: {
           id: `chat-${c.id}`,
           group: 'История',

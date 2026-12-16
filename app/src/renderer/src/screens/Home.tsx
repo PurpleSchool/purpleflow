@@ -65,7 +65,7 @@ export function HomeScreen() {
       kind: 'chat' as const,
       id: c.id,
       title: c.title,
-      at: c.updatedAt,
+      at: c.activeAt ?? c.updatedAt,
       project: c.projectPath,
       mode: undefined,
       titling: c.titling,

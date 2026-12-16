@@ -18,6 +18,7 @@ const chat = (projectPath: string, updatedAt: string): ChatSummary => ({
   projectPath,
   agent: 'claude',
   updatedAt,
+  activeAt: updatedAt,
   busy: false,
   last: 'ok',
 });
