@@ -1,37 +1,63 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { dropLayout, dropSide } from './paneDrag';
+import { stripIndex } from './paneDrag';
+import { NO_PANES, closePane, openPane, parseGroups, showPane, togglePane, usableGroups, type PaneGroups } from './paneGroups';
 
-test('dropSide: четверть у края — этот край, иначе середина', () => {
-  const r = { left: 100, top: 100, width: 400, height: 200 };
-  assert.equal(dropSide(r, 300, 200), 'center');
-  assert.equal(dropSide(r, 110, 200), 'left');
-  assert.equal(dropSide(r, 490, 200), 'right');
-  assert.equal(dropSide(r, 300, 110), 'top');
-  assert.equal(dropSide(r, 300, 290), 'bottom');
+test('stripIndex: место — по серединам вкладок левее указателя', () => {
+  assert.equal(stripIndex([50, 150, 250], 10), 0);
+  assert.equal(stripIndex([50, 150, 250], 200), 2);
+  assert.equal(stripIndex([50, 150, 250], 900), 3);
 });
 
-test('dropLayout: середина — поменять местами или заменить', () => {
-  const two = { first: 'terminal', second: 'browser' } as const;
-  // Соседний инструмент на середину — местами.
-  assert.deepEqual(dropLayout(two, 'browser', 'a', 'center'), { first: 'browser', second: 'terminal' });
-  // Новый (из полосы) — вместо этого.
-  assert.deepEqual(dropLayout(two, 'design', 'b', 'center'), { first: 'terminal', second: 'design' });
-  // Сам на себя — ничего.
-  assert.equal(dropLayout(two, 'terminal', 'a', 'center'), null);
+test('панели: значок полосы открывает во второй панели, ⌥ — рядом с чатом, повторно — закрывает', () => {
+  let g: PaneGroups = togglePane(NO_PANES, 'browser');
+  assert.deepEqual(g, { main: [], side: ['browser'], mainActive: null, sideActive: 'browser' });
+  g = togglePane(g, 'design', true);
+  assert.deepEqual(g.main, ['design']);
+  assert.equal(g.mainActive, 'design');
+  // Открыт за другой вкладкой — выбрать; виден — закрыть, выбранной становится соседняя (в первой панели — чат).
+  g = togglePane(g, 'terminal');
+  assert.equal(g.sideActive, 'terminal');
+  g = togglePane(g, 'browser');
+  assert.equal(g.sideActive, 'browser');
+  g = togglePane(g, 'browser');
+  assert.deepEqual(g.side, ['terminal']);
+  assert.equal(g.sideActive, 'terminal');
+  g = togglePane(g, 'design');
+  assert.deepEqual(g.main, []);
+  assert.equal(g.mainActive, null, 'остался чат');
 });
 
-test('dropLayout: край — рядом с этой стороны, столбцами или строками', () => {
-  const one = { first: 'browser', second: null } as const;
-  assert.deepEqual(dropLayout(one, 'design', 'a', 'right'), { first: 'browser', second: 'design', dir: 'row' });
-  assert.deepEqual(dropLayout(one, 'design', 'a', 'top'), { first: 'design', second: 'browser', dir: 'col' });
-  // Единственную половину к её же краю — некуда.
-  assert.equal(dropLayout(one, 'browser', 'a', 'left'), null);
-  const two = { first: 'terminal', second: 'browser' } as const;
-  // Вторую половину — к верхнему краю первой: строками, она сверху.
-  assert.deepEqual(dropLayout(two, 'browser', 'a', 'top'), { first: 'browser', second: 'terminal', dir: 'col' });
-  // Свою половину к своему краю — рядом с соседней.
-  assert.deepEqual(dropLayout(two, 'browser', 'b', 'bottom'), { first: 'terminal', second: 'browser', dir: 'col' });
-  // Новый к краю первой — рядом с ней, вторая уступает место.
-  assert.deepEqual(dropLayout(two, 'design', 'a', 'left'), { first: 'design', second: 'terminal', dir: 'row' });
+test('панели: перетаскивание — переезд между панелями и порядок вкладок', () => {
+  let g: PaneGroups = { main: [], side: ['browser', 'terminal', 'design'], mainActive: null, sideActive: 'design' };
+  g = openPane(g, 'browser', 'main');
+  assert.deepEqual(g, { main: ['browser'], side: ['terminal', 'design'], mainActive: 'browser', sideActive: 'design' });
+  // В своей панели — на новое место: индекс считается по полосе до переноса.
+  g = openPane(g, 'terminal', 'side', 2);
+  assert.deepEqual(g.side, ['design', 'terminal']);
+  g = openPane(g, 'terminal', 'side', 0);
+  assert.deepEqual(g.side, ['terminal', 'design']);
+  // Последний инструмент уехал — второй панели нет.
+  g = openPane(openPane(g, 'terminal', 'main', 0), 'design', 'main');
+  assert.deepEqual(g, { main: ['terminal', 'browser', 'design'], side: [], mainActive: 'design', sideActive: null });
+  assert.deepEqual(closePane(g, 'design').mainActive, 'browser');
+  assert.equal(showPane(g, 'files').sideActive, 'files');
+});
+
+test('панели: без проекта — без «Изменений»; из сохранённого — только знакомое и без повторов', () => {
+  const g: PaneGroups = { main: ['git'], side: ['code', 'files'], mainActive: 'git', sideActive: 'code' };
+  assert.deepEqual(
+    usableGroups(g, (p) => p !== 'git' && p !== 'code'),
+    { main: [], side: ['files'], mainActive: null, sideActive: 'files' },
+  );
+  assert.deepEqual(
+    parseGroups({ main: ['browser', 'nope', 'browser'], side: ['browser', 'files'], mainActive: 'x' }, ['browser', 'files']),
+    {
+      main: ['browser'],
+      side: ['files'],
+      mainActive: null,
+      sideActive: 'files',
+    },
+  );
+  assert.equal(parseGroups('x', ['files']), null);
 });

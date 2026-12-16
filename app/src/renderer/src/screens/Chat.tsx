@@ -1,4 +1,14 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  Fragment,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -43,7 +53,17 @@ import { PICK_MARK, clipRefs, expandPicks, insertPick, pickToken, refToken, spli
 import { editsMessage, type PickEdit } from '../components/PickEdits';
 import { useChatWeb } from '../lib/chatWeb';
 import { PATH_DRAG, chipRange, insertMention, mentionSegments } from '../lib/mentions';
-import { ChatSide, ChatSideRail, useChatChanged, useSideExit, useSideWidth, type ChatPane, type SideSplit } from './ChatSide';
+import { ChatSide, ChatSideRail, useChatChanged, useSideWidth, type ChatPane } from './ChatSide';
+import {
+  NO_PANES,
+  closePane,
+  isShown,
+  parseGroups,
+  showPane as showIn,
+  togglePane as toggleIn,
+  usableGroups,
+  type PaneGroups,
+} from '../lib/paneGroups';
 import { DictationButton } from '../components/Dictation';
 import { PromptImproveButton } from '../components/PromptImprove';
 import { usePromptImprovement } from '../lib/usePromptImprovement';
@@ -55,22 +75,26 @@ const SUGGEST_PROJECT = ['Как устроен этот проект?', 'Где
 const SUGGEST_FREE = ['Объясни разницу между rebase и merge', 'Напиши регулярку для email', 'Набросай SQL-миграцию для таблицы заказов'];
 
 const MAX_MB = 20;
-const PANE_KEY = 'purpleflow.chatPane';
-/** Чаты, где сейчас открыт браузер: он у каждого чата свой и в другие чаты (и после перезапуска) сам не переходит. */
-const browserIn = new Set<string>();
-/** Вторая половина правой панели — так же: запоминается для всех чатов, кроме браузера (он — в своём чате). */
-const SECOND_KEY = 'purpleflow.chatPane2';
-const browserBeside = new Set<string>();
-/** Как поделена панель (столбцами или строками, доли) — для всех чатов. */
-const SPLIT_KEY = 'purpleflow.chatSplit';
+/**
+ * Раскладка чата — две панели со вкладками (lib/paneGroups). Пока приложение открыто, у каждого чата своя; новый чат
+ * берёт последнюю раскладку без браузера: браузер у каждого чата свой и в другие чаты (и после перезапуска) сам не переходит.
+ */
+const GROUPS_KEY = 'purpleflow.chatPanes';
+const chatGroups = new Map<string, PaneGroups>();
 const PANES: ChatPane[] = ['session', 'files', 'code', 'git', 'run', 'browser', 'terminal', 'design'];
-function readSplit(): SideSplit {
+const noBrowser = (g: PaneGroups) => closePane(g, 'browser');
+function savedGroups(): PaneGroups {
   try {
-    const v = JSON.parse(localStorage.getItem(SPLIT_KEY) ?? 'null') as Partial<SideSplit> | null;
-    const ratio = Number(v?.ratio);
-    return { dir: v?.dir === 'col' ? 'col' : 'row', ratio: ratio >= 0.2 && ratio <= 0.8 ? ratio : 0.5 };
+    const g = parseGroups(JSON.parse(localStorage.getItem(GROUPS_KEY) ?? 'null'), PANES);
+    if (g) return noBrowser(g);
+    // Раньше: одна или две половины правой панели.
+    const side = PANES.filter(
+      (p) => p !== 'browser' && [localStorage.getItem('purpleflow.chatPane'), localStorage.getItem('purpleflow.chatPane2')].includes(p),
+    );
+    const first = localStorage.getItem('purpleflow.chatPane') as ChatPane | null;
+    return { ...NO_PANES, side, sideActive: first && side.includes(first) ? first : (side[0] ?? null) };
   } catch {
-    return { dir: 'row', ratio: 0.5 };
+    return NO_PANES;
   }
 }
 const isImage = (f: File) => /^image\/(png|jpe?g|gif|webp|bmp)$/.test(f.type);
@@ -208,65 +232,20 @@ export function ChatScreen({
   const mirror = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const stick = useRef(true);
-  // Правая панель запоминается для всех чатов — кроме браузера: он открыт только в своём чате (browserIn).
-  const [savedPane, setSavedPane] = useState<ChatPane | null>(() => {
+  const [lastGroups, setLastGroups] = useState<PaneGroups>(savedGroups);
+  const [, redrawPanes] = useState(0);
+  const groups: PaneGroups = (chatId ? chatGroups.get(chatId) : undefined) ?? lastGroups;
+  /** remember: false — открыла ссылка, а не человек: раскладку для других чатов не запоминаем. */
+  const setGroups = (next: PaneGroups, { forChat = chatId, remember = true }: { forChat?: string; remember?: boolean } = {}) => {
+    if (forChat) chatGroups.set(forChat, next);
+    redrawPanes((n) => n + 1);
+    if (!remember) return;
+    const keep = noBrowser(next);
+    setLastGroups(keep);
     try {
-      const v = localStorage.getItem(PANE_KEY);
-      return v === 'session' || v === 'files' || v === 'code' || v === 'git' || v === 'run' || v === 'design' ? v : null;
-    } catch {
-      return null;
-    }
-  });
-  const [, redrawPane] = useState(0);
-  const pane: ChatPane | null = chatId && browserIn.has(chatId) ? 'browser' : savedPane;
-  const [savedSecond, setSavedSecond] = useState<ChatPane | null>(() => {
-    try {
-      const v = localStorage.getItem(SECOND_KEY) as ChatPane | null;
-      return v && v !== 'browser' && PANES.includes(v) ? v : null;
-    } catch {
-      return null;
-    }
-  });
-  const second: ChatPane | null = chatId && browserBeside.has(chatId) ? 'browser' : savedSecond;
-  const setSecond = (p: ChatPane | null, { forChat = chatId }: { forChat?: string } = {}) => {
-    if (forChat) {
-      if (p === 'browser') browserBeside.add(forChat);
-      else browserBeside.delete(forChat);
-    }
-    redrawPane((n) => n + 1);
-    if (p === 'browser') return;
-    setSavedSecond(p);
-    try {
-      localStorage.setItem(SECOND_KEY, p ?? '');
-    } catch {
-      /* без памяти о второй половине */
-    }
-  };
-  const [split, setSplitState] = useState<SideSplit>(readSplit);
-  const setSplit = (v: SideSplit) => {
-    setSplitState(v);
-    try {
-      localStorage.setItem(SPLIT_KEY, JSON.stringify(v));
+      localStorage.setItem(GROUPS_KEY, JSON.stringify(keep));
     } catch {
       /* без памяти о раскладке */
-    }
-  };
-  /** Половина, в которой человек работал последней: значок в полосе заменит инструмент в ней. */
-  const focusCell = useRef<'a' | 'b'>('a');
-  /** remember: false — открыла ссылка, а не человек: для других чатов не запоминаем. */
-  const setPane = (p: ChatPane | null, { forChat = chatId, remember = true }: { forChat?: string; remember?: boolean } = {}) => {
-    if (forChat) {
-      if (p === 'browser') browserIn.add(forChat);
-      else browserIn.delete(forChat);
-    }
-    redrawPane((n) => n + 1);
-    if (p === 'browser') return;
-    setSavedPane(p);
-    if (!remember) return;
-    try {
-      localStorage.setItem(PANE_KEY, p ?? '');
-    } catch {
-      /* без памяти о панели */
     }
   };
   /** Инструмент справа из черновика: завести чат (с проектом и папками черновика) и открыть его на этой вкладке. */
@@ -276,7 +255,7 @@ export function ChatScreen({
     opening.current = true;
     try {
       const created = await bridge.core.createChat(draftDirs.length ? { ...draft, dirs: draftDirs } : draft);
-      setPane(p, { forChat: created.id });
+      setGroups(showIn(groups, p), { forChat: created.id });
       go({ name: 'chat', chatId: created.id });
     } catch (e) {
       setError(cleanErr(e));
@@ -764,32 +743,16 @@ export function ChatScreen({
     if (draft.projectPath && !paths.includes(draft.projectPath)) paths.unshift(draft.projectPath);
     return paths;
   }, [projects, draft.projectPath]);
-  // Без проекта (или пока чат грузится) вкладок «Код», «Git» и «Запуск» нет — панель закрыта.
-  const usable = (p: ChatPane | null) => ((p === 'code' || p === 'git' || p === 'run') && !chat?.projectPath ? null : p);
-  // Первой половины нет, а вторая есть (например, первая без проекта недоступна) — вторая становится единственной.
-  const firstPane = usable(pane);
-  const secondPane = usable(second) === firstPane ? null : usable(second);
-  const sidePane: ChatPane | null = firstPane ?? secondPane;
-  const sideSecond: ChatPane | null = firstPane ? secondPane : null;
-  /**
-   * Значок в полосе или ⌘1…⌘8: открытый инструмент — закрыть (его половина уходит), иначе открыть; ⌥ — рядом,
-   * второй половиной. Панель уже поделена — новый инструмент встаёт в половину, где человек работал последней.
-   */
-  const togglePane = (p: ChatPane, beside: boolean) => {
-    if (p === sidePane) {
-      if (sideSecond) {
-        setPane(sideSecond);
-        setSecond(null);
-      } else setPane(null);
-    } else if (p === sideSecond) setSecond(null);
-    else if (!sidePane) setPane(p);
-    else if (beside && !sideSecond) setSecond(p);
-    else if (sideSecond && (beside || focusCell.current === 'b')) setSecond(p);
-    else setPane(p);
-  };
-  /** Показать инструмент (ссылка, «Открыть браузер»): уже открыт в любой половине — ничего не трогаем. */
+  // Без проекта (или пока чат грузится) вкладок «Код», «Git» и «Запуск» нет; в сессии «Дизайна» нет «Макета» — холст и так рядом.
+  const shown = usableGroups(
+    groups,
+    (p) => !((p === 'code' || p === 'git' || p === 'run') && !chat?.projectPath) && !(p === 'design' && chat?.design),
+  );
+  /** Значок в полосе или ⌘1…⌘8: виден — закрыть, иначе открыть во второй панели; ⌥ — рядом с чатом. */
+  const togglePane = (p: ChatPane, beside: boolean) => setGroups(toggleIn(shown, p, beside));
+  /** Показать инструмент (ссылка, «Открыть браузер»): уже открыт — выбрать его вкладку, иначе — во второй панели. */
   const showPane = (p: ChatPane, o?: { remember?: boolean }) => {
-    if (p !== sidePane && p !== sideSecond) setPane(p, o);
+    if (!isShown(shown, p)) setGroups(showIn(shown, p), o);
   };
   // Агент открыл вкладку в браузере чата (webview) — показываем её.
   // Счётчик — у каждого чата свой: перешли в чат, где агент открывал вкладки раньше, — это не новая вкладка,
@@ -810,7 +773,16 @@ export function ChatScreen({
     showPane('files', { remember: false });
   };
   // Закрытая панель ещё доигрывает анимацию, прежде чем уступить место полосе.
-  const [shownPane, closingPane] = useSideExit(sidePane);
+  const hasSide = shown.side.length > 0;
+  // Чат и панели — одна сетка: инструменты переезжают между панелями, не перемонтируясь (браузер, терминал, холст).
+  const grid: CSSProperties | undefined =
+    chat && !embedded
+      ? {
+          gridTemplateColumns: hasSide ? `minmax(360px, 1fr) ${side.width}px auto` : 'minmax(0, 1fr) auto',
+          gridTemplateRows: 'auto minmax(0, 1fr)',
+          gridTemplateAreas: hasSide ? '"mh sh r" "m s r"' : '"mh r" "m r"',
+        }
+      : undefined;
   const toolOk = (a: AgentKind) => Boolean(state.tools?.[a]?.path && !state.tools[a].error);
 
   return (
@@ -888,8 +860,14 @@ export function ChatScreen({
         </header>
       )}
 
-      <div className={`chat-body ${chat && !embedded ? 'has-side' : ''}`}>
-        <div className="chat-main" ref={main}>
+      <div className={`chat-body ${grid ? 'has-side is-grid' : ''}`} style={grid}>
+        <div
+          className="chat-main"
+          ref={main}
+          data-group="main"
+          hidden={Boolean(grid && shown.mainActive)}
+          style={grid ? { gridArea: 'm' } : undefined}
+        >
           <div className="chat-list" ref={list} onScroll={onScroll} hidden={layout === 'pill'}>
             <div className="chat-feed">
               {loading && (
@@ -1195,20 +1173,14 @@ export function ChatScreen({
             </form>
           </div>
         </div>
-        {chat && shownPane && !embedded && (
+        {chat && !embedded && (
           <ChatSide
             chat={chat}
             busy={busy}
             branchVersion={branchVersion}
             onBranchChange={() => setBranchVersion((v) => v + 1)}
-            closing={closingPane}
-            pane={shownPane}
-            second={shownPane === sidePane ? sideSecond : null}
-            split={split}
-            onSplit={setSplit}
-            onSecond={(p) => setSecond(p)}
-            onFocusCell={(c) => (focusCell.current = c)}
-            onWiden={side.ensure}
+            groups={shown}
+            onGroups={(g) => setGroups(g)}
             model={shownModel}
             onSendEdits={sendEdits}
             onRef={(r) => {
@@ -1221,22 +1193,27 @@ export function ChatScreen({
               });
             }}
             onMention={mentionPath}
-            onPane={setPane}
+            onShow={(p) => showPane(p)}
             reveal={reveal}
             onRevealed={() => setReveal(null)}
-            width={side.width}
             onResize={side.startResize}
             onResetWidth={side.reset}
           />
         )}
-        {/* Полоса значков — всегда справа; выбранный инструмент открывается слева от неё. */}
+        {/* Полоса значков — всегда справа. */}
         {chat && !embedded && (
-          <ChatSideRail chat={chat} changed={changed} active={sidePane} second={sideSecond} onOpen={setPane} onToggle={togglePane} />
+          <ChatSideRail
+            chat={chat}
+            changed={changed}
+            open={[shown.mainActive, shown.sideActive].filter((p): p is ChatPane => Boolean(p))}
+            onOpen={(p) => p && showPane(p)}
+            onToggle={togglePane}
+          />
         )}
         {/* Черновик с проектом: инструменты справа доступны сразу — значок заводит чат и открывает его на этой вкладке
             (например, «Макет» — выбрать блок, который верстать, ещё до первого сообщения). */}
         {!chat && !embedded && draft.projectPath && (
-          <ChatSideRail chat={draftRailChat(draft.projectPath)} changed={null} active={null} onOpen={(p) => p && void openDraftPane(p)} />
+          <ChatSideRail chat={draftRailChat(draft.projectPath)} changed={null} open={[]} onOpen={(p) => p && void openDraftPane(p)} />
         )}
       </div>
     </div>

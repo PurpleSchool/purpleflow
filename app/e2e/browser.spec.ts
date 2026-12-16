@@ -21,7 +21,7 @@ test('browser: phone mode settles after one reload and returns to desktop', asyn
     await page.keyboard.press('Enter');
     await page.locator('.chat-msg.is-assistant').waitFor();
     await page.getByRole('button', { name: 'Браузер', exact: true }).first().click();
-    const side = page.locator('.chat-side');
+    const side = page.locator('.chat-panes > .chat-side-body:not([hidden])');
     if (await side.getByRole('tab', { name: /Браузер/ }).count()) await side.getByRole('tab', { name: /Браузер/ }).click();
     await side.getByLabel('Адрес').fill(`127.0.0.1:${port}`);
     await side.getByRole('button', { name: 'Открыть адрес' }).click();

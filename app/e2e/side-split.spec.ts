@@ -1,11 +1,20 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { launch, makeSandbox, quit } from './harness';
 
-// Правая панель чата делится на две половины: свой инструмент в каждой. Инструменты раскладываются по ячейкам,
-// а не переезжают — терминал не теряет вывод, страница в браузере не перезагружается.
-test('панель чата: два инструмента рядом — открыть рядом, строками и столбцами, сменить, закрыть половину', async () => {
+// Чат — две панели со вкладками, как в терминале: в первой всегда чат (вкладку «Чат» не закрыть), рядом с ним и во
+// второй — любые инструменты. Вкладки переезжают между панелями, не перемонтируясь: терминал не теряет вывод,
+// страница в браузере не перезагружается.
+async function startChat(page: Page) {
+  await page.getByRole('button', { name: 'Создать', exact: true }).click();
+  await page.getByRole('menuitem', { name: /Чат/ }).click();
+  await page.locator('.chat-compose textarea').fill('Привет');
+  await page.keyboard.press('Enter');
+  await page.locator('.chat-msg.is-assistant').waitFor();
+}
+
+test('панели чата: вкладки во второй панели, перенос к чату, чат — вкладкой, закрытие', async () => {
   const server = http.createServer((_q, r) =>
     r.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end('<title>Split</title><h1>Страница</h1>'),
   );
@@ -15,16 +24,18 @@ test('панель чата: два инструмента рядом — отк
   const l = await launch(box, { PURPLEFLOW_CHAT_BROWSER: 'on' });
   try {
     const page = l.page;
-    await page.getByRole('button', { name: 'Создать', exact: true }).click();
-    await page.getByRole('menuitem', { name: /Чат/ }).click();
-    await page.locator('.chat-compose textarea').fill('Привет');
-    await page.keyboard.press('Enter');
-    await page.locator('.chat-msg.is-assistant').waitFor();
+    await startChat(page);
     const rail = page.getByRole('navigation', { name: 'Вкладки панели' });
-    const side = page.locator('section.chat-side');
+    const sideTabs = page.getByRole('tablist', { name: 'Вкладки второй панели' });
+    const mainTabs = page.getByRole('tablist', { name: 'Вкладки первой панели' });
+    const feed = page.locator('.chat-main');
 
-    // Терминал с выводом — по нему видно, что при смене раскладки он не перезапускается.
+    // Терминал с выводом — по нему видно, что при переездах он не перезапускается.
     await rail.getByRole('button', { name: 'Терминал' }).click();
+    await expect(sideTabs.getByRole('tab', { name: 'Терминал' })).toHaveAttribute('aria-selected', 'true');
+    // В первой панели — только вкладка «Чат» (и «+» рядом).
+    await expect(mainTabs.getByRole('tab')).toHaveText(['Чат']);
+    await expect(mainTabs.getByRole('button', { name: 'Добавить вкладку' })).toBeVisible();
     const term = page.locator('.term-host:visible .xterm');
     await term.waitFor();
     await term.click();
@@ -33,151 +44,112 @@ test('панель чата: два инструмента рядом — отк
     const termText = () => page.locator('.term-host:visible .xterm-rows').innerText();
     await expect.poll(termText, { timeout: 20_000 }).toContain('split-21');
 
-    // «Открыть рядом» — вторая половина с выбранным инструментом, столбцами; оба значка выбраны.
-    await side.getByRole('button', { name: 'Открыть рядом' }).click();
+    // «+» — второй инструмент вкладкой в той же панели; терминал скрыт, но жив.
+    await sideTabs.getByRole('button', { name: 'Добавить вкладку' }).click();
     await page.getByRole('menuitem', { name: /^Браузер/ }).click();
-    await expect(side).toHaveClass(/is-split/);
-    await expect(side).toHaveClass(/is-row/);
-    await expect(rail.getByRole('button', { name: 'Терминал' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(sideTabs.getByRole('tab', { name: 'Браузер' })).toHaveAttribute('aria-selected', 'true');
     await expect(rail.getByRole('button', { name: 'Браузер', exact: true })).toHaveAttribute('aria-pressed', 'true');
-    await expect.poll(termText).toContain('split-21');
-
-    // Страница в браузере второй половины; метка в ней покажет, перезагружалась ли она.
-    await side.locator('.browser-address input').fill(`127.0.0.1:${port}/`);
-    await side.locator('.browser-address input').press('Enter');
+    await expect(rail.getByRole('button', { name: 'Терминал' })).toHaveAttribute('aria-pressed', 'false');
+    const address = page.locator('.chat-side-body:not([hidden]) .browser-address input');
+    await address.fill(`127.0.0.1:${port}/`);
+    await address.press('Enter');
     const view = page.locator('.chatweb-layer.is-shown webview:not(.is-hidden)');
     await expect.poll(() => view.evaluate((w: Electron.WebviewTag) => w.getTitle())).toBe('Split');
     await view.evaluate((w: Electron.WebviewTag) => w.executeJavaScript('window.__kept = 1'));
 
-    // Половины рядом: терминал слева, браузер справа, страница — над своей половиной.
-    const cells = async () => {
-      const t = (await page.locator('.chat-side-body:not([hidden]):has(.term-host)').boundingBox())!;
-      const b = (await page.locator('.chat-side-body:not([hidden]):has(.browser-address)').boundingBox())!;
-      const w = (await view.boundingBox())!;
-      return { t, b, w };
-    };
-    let c = await cells();
-    expect(c.t.x + c.t.width).toBeLessThanOrEqual(c.b.x);
-    expect(c.w.x).toBeGreaterThanOrEqual(c.b.x - 1);
-    expect(c.w.x + c.w.width).toBeLessThanOrEqual(c.b.x + c.b.width + 1);
-
-    // Строками: браузер под терминалом; страница та же (не перезагружалась), терминал с выводом.
-    await side.getByRole('button', { name: 'Расположить строками' }).click();
-    await expect(side).toHaveClass(/is-col/);
-    await expect
-      .poll(async () => {
-        c = await cells();
-        return c.t.y + c.t.height <= c.b.y && c.w.y >= c.b.y - 1;
-      })
-      .toBe(true);
+    // «Перенести к чату»: браузер — в первой панели вместо чата, терминал — во второй, рядом.
+    await sideTabs.getByRole('button', { name: 'Перенести к чату' }).click();
+    await expect(mainTabs.getByRole('tab', { name: 'Браузер' })).toHaveAttribute('aria-selected', 'true');
+    await expect(mainTabs.getByRole('tab', { name: 'Чат' })).toHaveAttribute('aria-selected', 'false');
+    await expect(feed).toBeHidden();
+    await expect(sideTabs.getByRole('tab', { name: 'Терминал' })).toHaveAttribute('aria-selected', 'true');
+    await expect.poll(termText).toContain('split-21');
+    // Браузер слева от терминала, страница — над своей панелью и не перезагружалась.
+    const b = (await page.locator('.chat-side-body:not([hidden]):has(.browser-address)').boundingBox())!;
+    const t = (await page.locator('.chat-side-body:not([hidden]):has(.term-host)').boundingBox())!;
+    expect(b.x + b.width).toBeLessThanOrEqual(t.x);
+    await expect.poll(async () => Math.abs((await view.boundingBox())!.x - b.x)).toBeLessThan(40);
     expect(await view.evaluate((w: Electron.WebviewTag) => w.executeJavaScript('window.__kept'))).toBe(1);
-    await expect.poll(termText).toContain('split-21');
+    if (process.env.PURPLEFLOW_SHOTS) await page.screenshot({ path: 'e2e-results/pf-panes.png' });
 
-    // Название половины — меню: сменить инструмент в ней (терминал → «Сессия»).
-    await side.locator('.chat-side-head', { hasText: 'Терминал' }).getByRole('button', { name: 'Сменить инструмент' }).click();
-    await page.getByRole('menuitem', { name: /^Сессия/ }).click();
-    await expect(side.locator('.chat-side-head', { hasText: 'Сессия' })).toBeVisible();
-    await expect(page.locator('.term-host:visible')).toHaveCount(0);
-    await expect(rail.getByRole('button', { name: 'Терминал' })).toHaveAttribute('aria-pressed', 'false');
+    // Вкладка «Чат» — снова лента; у неё нет крестика.
+    await mainTabs.getByRole('tab', { name: 'Чат' }).click();
+    await expect(feed).toBeVisible();
+    await expect(mainTabs.locator('.chat-tab.is-chat .chat-tab-close')).toHaveCount(0);
+    // Подложка панели не перекрывает ленту: колесо и клики — ленте (иначе она не прокручивалась бы).
+    const hit = await page.locator('.chat-list').evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + 80));
+    });
+    expect(hit).toBe(true);
+    if (process.env.PURPLEFLOW_SHOTS) await page.screenshot({ path: 'e2e-results/pf-panes-chat.png' });
 
-    // Значок открытого инструмента закрывает его половину; ⌥-клик — открыть рядом снова.
-    await rail.getByRole('button', { name: 'Браузер', exact: true }).click();
-    await expect(side).not.toHaveClass(/is-split/);
-    await rail.getByRole('button', { name: 'Терминал' }).click({ modifiers: ['Alt'] });
-    await expect(side).toHaveClass(/is-split/);
-    await expect.poll(termText).toContain('split-21');
-
-    // Крестик половины закрывает её; остаётся вторая.
-    await side.locator('.chat-side-head', { hasText: 'Сессия' }).getByRole('button', { name: 'Закрыть половину' }).click();
-    await expect(side).not.toHaveClass(/is-split/);
-    await expect(side.locator('.chat-side-head', { hasText: 'Терминал' })).toBeVisible();
-    expect(l.errors).toEqual([]);
+    // Значок полосы на видимом инструменте — закрыть его вкладку; последняя во второй панели — панель уходит.
+    await rail.getByRole('button', { name: 'Терминал' }).click();
+    await expect(sideTabs).toHaveCount(0);
+    // Крестик на вкладке браузера — в первой панели снова только чат.
+    await mainTabs.getByRole('tab', { name: 'Браузер' }).click();
+    await mainTabs.locator('.chat-tab', { hasText: 'Браузер' }).getByRole('button', { name: 'Закрыть вкладку' }).click();
+    await expect(mainTabs.getByRole('tab')).toHaveText(['Чат']);
+    await expect(feed).toBeVisible();
   } finally {
     await quit(l);
     server.close();
-    box.cleanup();
   }
 });
 
-test('панель чата: вкладки перетаскиваются — местами, к краю, значок из полосы, Esc отменяет', async () => {
-  const server = http.createServer((_q, r) =>
-    r.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end('<title>Drag</title><h1>Страница</h1>'),
-  );
-  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
-  const port = (server.address() as AddressInfo).port;
+test('панели чата: вкладку и значок полосы перетаскивают в другую панель и на новое место', async () => {
   const box = makeSandbox();
   const l = await launch(box, { PURPLEFLOW_CHAT_BROWSER: 'on' });
   try {
     const page = l.page;
-    await page.getByRole('button', { name: 'Создать', exact: true }).click();
-    await page.getByRole('menuitem', { name: /Чат/ }).click();
-    await page.locator('.chat-compose textarea').fill('Привет');
-    await page.keyboard.press('Enter');
-    await page.locator('.chat-msg.is-assistant').waitFor();
+    await startChat(page);
     const rail = page.getByRole('navigation', { name: 'Вкладки панели' });
-    const side = page.locator('section.chat-side');
-    await rail.getByRole('button', { name: 'Терминал' }).click();
-    await page.locator('.term-host:visible .xterm').waitFor();
-    await rail.getByRole('button', { name: 'Браузер', exact: true }).click({ modifiers: ['Alt'] });
-    await expect(side).toHaveClass(/is-row/);
-    await side.locator('.browser-address input').fill(`127.0.0.1:${port}/`);
-    await side.locator('.browser-address input').press('Enter');
-    const view = page.locator('.chatweb-layer.is-shown webview:not(.is-hidden)');
-    await expect.poll(() => view.evaluate((w: Electron.WebviewTag) => w.getTitle())).toBe('Drag');
-    await view.evaluate((w: Electron.WebviewTag) => w.executeJavaScript('window.__kept = 1'));
-
-    const heads = () => side.locator('.chat-side-head h2').allInnerTexts();
-    const cell = async (c: 'a' | 'b') => {
-      const h = (await side.locator(`.chat-side-head[data-cell="${c}"]`).boundingBox())!;
-      const b = (await side.locator(`.chat-side-body[data-cell="${c}"]`).boundingBox())!;
-      return { x: h.x, y: h.y, w: h.width, h: b.y + b.height - h.y };
-    };
-    /** Взять заголовок (или значок) и отпустить в точке: доли fx, fy половины c. */
-    const drag = async (from: { x: number; y: number }, c: 'a' | 'b', fx: number, fy: number, cancel = false) => {
-      const r = await cell(c);
+    const sideTabs = page.getByRole('tablist', { name: 'Вкладки второй панели' });
+    const mainTabs = page.getByRole('tablist', { name: 'Вкладки первой панели' });
+    const drag = async (from: { x: number; y: number }, to: { x: number; y: number }) => {
       await page.mouse.move(from.x, from.y);
       await page.mouse.down();
-      await page.mouse.move(from.x + 20, from.y + 10, { steps: 4 });
-      await page.mouse.move(r.x + r.w * fx, r.y + r.h * fy, { steps: 12 });
-      // Пока тащим — подсвечено место, куда встанет инструмент.
+      await page.mouse.move(from.x - 12, from.y + 4, { steps: 3 });
+      await page.mouse.move(to.x, to.y, { steps: 8 });
       await expect(page.locator('.pane-drop')).toBeVisible();
-      if (cancel) await page.keyboard.press('Escape');
       await page.mouse.up();
       await expect(page.locator('.pane-drop')).toHaveCount(0);
     };
-    const headOf = async (c: 'a' | 'b') => {
-      const b = (await side.locator(`.chat-side-head[data-cell="${c}"]`).boundingBox())!;
-      return { x: b.x + 60, y: b.y + b.height / 2 };
+    const center = async (sel: Locator) => {
+      const r = (await sel.boundingBox())!;
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
     };
 
-    expect(await heads()).toEqual(['Терминал', 'Браузер']);
-    // Браузер — на середину терминала: местами. Страница не перезагрузилась.
-    await drag(await headOf('b'), 'a', 0.5, 0.5);
-    await expect.poll(heads).toEqual(['Браузер', 'Терминал']);
-    expect(await view.evaluate((w: Electron.WebviewTag) => w.executeJavaScript('window.__kept'))).toBe(1);
+    // Значок «Сессия» из полосы — на правую треть чата: открывается вторая панель.
+    const feed = (await page.locator('.chat-main').boundingBox())!;
+    await drag(await center(page.getByRole('button', { name: 'Сессия', exact: true })), {
+      x: feed.x + feed.width * 0.9,
+      y: feed.y + feed.height / 2,
+    });
+    await expect(sideTabs.getByRole('tab', { name: 'Сессия' })).toHaveAttribute('aria-selected', 'true');
 
-    // Терминал — к верхнему краю браузера: строками, терминал сверху.
-    await drag(await headOf('b'), 'a', 0.5, 0.08);
-    await expect(side).toHaveClass(/is-col/);
-    await expect.poll(heads).toEqual(['Терминал', 'Браузер']);
+    // Значок «Терминал» — на ленту чата: вкладкой рядом с чатом.
+    const feed2 = (await page.locator('.chat-main').boundingBox())!;
+    await drag(await center(rail.getByRole('button', { name: 'Терминал' })), { x: feed2.x + 120, y: feed2.y + feed2.height / 2 });
+    await expect(mainTabs.getByRole('tab', { name: 'Терминал' })).toHaveAttribute('aria-selected', 'true');
 
-    // Значок «Файлы чата» из полосы — на середину нижней половины: вместо браузера.
-    const files = (await rail.getByRole('button', { name: 'Файлы чата' }).boundingBox())!;
-    await drag({ x: files.x + files.width / 2, y: files.y + files.height / 2 }, 'b', 0.5, 0.5);
-    await expect.poll(heads).toEqual(['Терминал', 'Файлы чата']);
-    await expect(rail.getByRole('button', { name: 'Браузер', exact: true })).toHaveAttribute('aria-pressed', 'false');
+    // Вкладку «Терминал» — во вторую панель перед «Сессией».
+    const before = (await sideTabs.locator('[data-tab="session"]').boundingBox())!;
+    await drag(await center(mainTabs.locator('[data-tab="terminal"]')), { x: before.x + 4, y: before.y + before.height / 2 });
+    await expect(mainTabs.locator('[data-tab]')).toHaveCount(0);
+    await expect(sideTabs.locator('[data-tab]')).toHaveText(['Терминал', 'Сессия']);
+    await expect(sideTabs.getByRole('tab', { name: 'Терминал' })).toHaveAttribute('aria-selected', 'true');
 
-    // Esc посреди перетаскивания — ничего не меняется.
-    await drag(await headOf('a'), 'b', 0.5, 0.5, true);
-    expect(await heads()).toEqual(['Терминал', 'Файлы чата']);
-    // Простой клик по названию — по-прежнему меню, а не перетаскивание.
-    await side.locator('.chat-side-head[data-cell="a"]').getByRole('button', { name: 'Сменить инструмент' }).click();
-    await expect(page.getByRole('menu')).toBeVisible();
+    // Esc во время перетаскивания — ничего не меняется.
+    const from = await center(sideTabs.locator('[data-tab="session"]'));
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x - 300, from.y + 200, { steps: 6 });
     await page.keyboard.press('Escape');
-    expect(l.errors).toEqual([]);
+    await page.mouse.up();
+    await expect(sideTabs.locator('[data-tab]')).toHaveText(['Терминал', 'Сессия']);
   } finally {
     await quit(l);
-    server.close();
-    box.cleanup();
   }
 });

@@ -41,7 +41,7 @@ test('браузер чата: вкладки — настоящие webview, ж
     await page.keyboard.press('Enter');
     await page.locator('.chat-msg.is-assistant').waitFor();
     await page.getByRole('button', { name: 'Браузер', exact: true }).first().click();
-    const side = page.locator('.chat-side');
+    const side = page.locator('.chat-panes > .chat-side-body:not([hidden])');
     // Браузер без вкладок — обычная строка браузера и пустая «Новая вкладка», без webview.
     const tabs = side.getByRole('tab');
     await expect(tabs).toHaveCount(1);
@@ -136,7 +136,7 @@ test('браузер чата: набор правок — указал элем
     await page.keyboard.press('Enter');
     await page.locator('.chat-msg.is-assistant').waitFor();
     await page.getByRole('button', { name: 'Браузер', exact: true }).first().click();
-    const side = page.locator('.chat-side');
+    const side = page.locator('.chat-panes > .chat-side-body:not([hidden])');
     await side.locator('.browser-address input').fill(`127.0.0.1:${port}/`);
     await side.locator('.browser-address input').press('Enter');
     const view = page.locator('.chatweb-layer.is-shown webview:not(.is-hidden)');
@@ -250,7 +250,7 @@ document.title = 'c=' + (document.cookie.includes('sid=abc') ? 1 : 0) + ' ls=' +
     await page.keyboard.press('Enter');
     await page.locator('.chat-msg.is-assistant').last().waitFor();
     await page.getByRole('button', { name: 'Браузер', exact: true }).first().click();
-    const side = page.locator('.chat-side');
+    const side = page.locator('.chat-panes > .chat-side-body:not([hidden])');
     await side.locator('.browser-address input').fill(url);
     await side.locator('.browser-address input').press('Enter');
     return page.locator('.chatweb-layer.is-shown webview:not(.is-hidden)');
@@ -344,7 +344,7 @@ test('браузер чата: агент через pw видит и ведёт
     await page.keyboard.press('Enter');
     await page.locator('.chat-msg.is-assistant').waitFor({ timeout: 180_000 });
     await expect.poll(() => Boolean(findPw(box.root)), { timeout: 30_000 }).toBe(true);
-    const side = page.locator('.chat-side');
+    const side = page.locator('.chat-panes > .chat-side-body:not([hidden])');
     await expect(side.getByRole('tab')).toHaveCount(1, { timeout: 30_000 });
     // Агент сразу открывает свою вкладку — пустая заглушка, открытая под подключение, закрывается.
     expect(await pw('tab-new', `http://127.0.0.1:${port}/start`)).not.toContain('[ERR');

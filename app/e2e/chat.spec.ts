@@ -249,17 +249,17 @@ test('чат: панель под полем ввода, таблица и бл�
     await rail.click();
     const ses = page.locator('.ses');
     await expect(ses.locator('.ses-ctx-num')).toHaveText('50 тыс. из 200 тыс.');
-    // Полоса значков всегда на месте: «Сессия» открыта слева от неё, с заголовком, значок нажат.
-    const sidePanel = page.getByRole('region', { name: 'Код и браузер' });
-    await expect(sidePanel.getByRole('heading', { name: 'Сессия' })).toBeVisible();
+    // Полоса значков всегда на месте: «Сессия» открыта слева от неё вкладкой второй панели, значок нажат.
+    const sideTab = (name: string) => page.getByRole('tablist', { name: 'Вкладки второй панели' }).getByRole('tab', { name });
+    await expect(sideTab('Сессия')).toHaveAttribute('aria-selected', 'true');
     await expect(rail).toHaveAttribute('aria-pressed', 'true');
     const railBox = (await page.getByRole('complementary', { name: 'Панель чата' }).boundingBox())!;
-    expect((await sidePanel.boundingBox())!.x).toBeLessThan(railBox.x);
+    expect((await page.locator('.chat-panes > .chat-side-body:not([hidden])').boundingBox())!.x).toBeLessThan(railBox.x);
     // Чат без проекта: «Файлы» — рабочая папка чата.
     await page.getByRole('navigation', { name: 'Вкладки панели' }).getByRole('button', { name: 'Файлы чата' }).click();
-    await expect(sidePanel.getByRole('heading', { name: 'Файлы чата' })).toBeVisible();
+    await expect(sideTab('Файлы чата')).toHaveAttribute('aria-selected', 'true');
     await rail.click();
-    await expect(sidePanel.getByRole('heading', { name: 'Сессия' })).toBeVisible();
+    await expect(sideTab('Сессия')).toHaveAttribute('aria-selected', 'true');
     if (process.env.PURPLEFLOW_SHOTS) await page.screenshot({ path: path.join(box.root, '..', 'pf-chat-side-tabs.png') });
     await expect(ses).toContainText('занято 25% окна модели');
     const gh = ses.locator('.ses-mcp li', { hasText: 'github' });
@@ -431,8 +431,11 @@ test('чат: вкладка «Файлы» — дерево проекта, с�
     await page.getByRole('navigation', { name: 'Вкладки панели' }).getByRole('button', { name: 'Файлы проекта' }).click();
     const tree = page.getByRole('tree', { name: 'Файлы проекта' });
     // Инструмент — слева от полосы, с заголовком; самая узкая ширина — полоса остаётся на месте.
-    const filesPanel = page.getByRole('region', { name: 'Код и браузер' });
-    await expect(filesPanel.getByRole('heading', { name: 'Файлы проекта' })).toBeVisible();
+    const filesPanel = page.locator('.chat-panes > .chat-side-body:not([hidden])');
+    await expect(page.getByRole('tablist', { name: 'Вкладки второй панели' }).getByRole('tab', { name: 'Файлы проекта' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
     // Панель выезжает с анимацией — тянем ручку, когда она встала на место.
     await page.waitForTimeout(500);
     const grip = (await page.locator('.side-resize').boundingBox())!;
@@ -1573,7 +1576,7 @@ test('чат: браузер открыт только в своём чате �
     // Прежние версии помнили браузер для всех чатов, а «Код» в чате без проекта подменяли браузером.
     await page.evaluate(() => localStorage.setItem('purpleflow.chatPane', 'browser'));
     await newChat('первый чат');
-    const side = page.locator('.chat-side:not(.is-collapsed)');
+    const side = page.locator('.chat-panes > .chat-side-body:not([hidden])');
     await expect(side).toHaveCount(0);
     const rail = page.getByRole('navigation', { name: 'Вкладки панели' });
     await rail.getByRole('button', { name: 'Браузер' }).click();

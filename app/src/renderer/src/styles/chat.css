@@ -1619,19 +1619,6 @@ button.dd:hover:not(:disabled),
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-/* Панель — сетка: одна половина или две (столбцами или строками); инструменты раскладываются по ячейкам,
-   не переезжая в DOM, — браузер, терминал и холст при смене раскладки не перезагружаются. */
-.chat-side.run-main:not(.is-collapsed) {
-  display: grid;
-}
-.chat-side.is-split .chat-side-head {
-  height: 48px;
-  padding: 0 var(--s-3) 0 var(--s-5);
-}
-/* Заголовок половины — ручка: за него инструмент перетаскивают в другую половину или к краю. */
-.chat-side-head[data-cell] {
-  cursor: grab;
-}
 body.is-pane-dragging,
 body.is-pane-dragging * {
   cursor: grabbing !important;
@@ -1666,27 +1653,6 @@ body.is-pane-dragging .xterm {
   border-radius: 14px;
   background: var(--bg-2);
 }
-/* Название — кнопка: сменить инструмент в этой половине. */
-.chat-side-pick {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-2);
-  min-width: 0;
-  margin-left: calc(-1 * var(--s-2));
-  padding: 6px var(--s-2);
-  border-radius: var(--r-m);
-  color: inherit;
-}
-.chat-side-pick:hover,
-.chat-side-pick[aria-expanded='true'] {
-  background: var(--bg-4);
-}
-.chat-side-pick > svg {
-  flex: none;
-}
-.chat-side-pick-caret {
-  color: var(--text-3);
-}
 .chat-side-head-gap {
   flex: 1;
 }
@@ -1703,47 +1669,130 @@ body.is-pane-dragging .xterm {
   background: var(--bg-4);
   color: var(--text-1);
 }
-/* Граница между половинами: тянется, как край панели, — капсула посередине. */
-.chat-side-split {
-  position: relative;
-  cursor: col-resize;
-}
-.chat-side.is-col .chat-side-split {
-  cursor: row-resize;
-}
-.chat-side-split::after {
-  content: '';
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 4px;
-  height: 44px;
-  border-radius: 4px;
-  transform: translate(-50%, -50%);
-  background: var(--bg-5);
-  transition:
-    background 0.2s var(--ease),
-    height 0.25s var(--ease);
-}
-.chat-side.is-col .chat-side-split::after {
-  width: 44px;
-  height: 4px;
-}
-.chat-side-split:hover::after,
-body.is-side-resizing .chat-side-split::after {
-  height: 64px;
-  background: var(--accent);
-}
-body.is-side-resizing .chat-side.is-col .chat-side-split::after {
-  width: 64px;
-  height: 4px;
-}
-.chat-side.is-col .chat-side-split:hover::after {
-  width: 64px;
-  height: 4px;
-}
 .chat-side-body[hidden] {
   display: none;
+}
+/* Чат и две панели со вкладками — одна сетка (области m/mh — первая панель, s/sh — вторая, r — полоса значков).
+   Секция инструментов — display: contents: их тела — ячейки этой сетки и между панелями не перемонтируются. */
+.chat-body.is-grid {
+  display: grid;
+  column-gap: var(--gap);
+  row-gap: 0;
+}
+.chat-body.is-grid {
+  padding-left: var(--s-4);
+}
+.chat-body.is-grid > .chat-side.is-collapsed {
+  grid-area: r;
+}
+.chat-side.run-main.chat-panes {
+  display: contents;
+}
+/* Чат за вкладкой инструмента — невидим, но остаётся в раскладке: иначе при возврате заново играли бы появления
+   сообщений, а лента теряла бы прокрутку. */
+.chat-main[hidden] {
+  display: flex;
+  visibility: hidden;
+}
+.chat-side-body {
+  min-width: 0;
+}
+.chat-body.is-grid > .chat-main,
+.chat-panes > .chat-side-body,
+.chat-panes > .chat-tabs {
+  position: relative;
+  z-index: 1;
+}
+/* Граница панелей — тонкая линия посередине зазора, на ней ручка ширины второй панели. Подложек у панелей нет:
+   у каждого инструмента своя. */
+.chat-panes > .side-resize {
+  position: relative;
+  top: auto;
+  bottom: auto;
+  left: calc(var(--gap) / -2 - 8px);
+  justify-self: start;
+  margin: var(--s-2) 0;
+}
+.chat-panes > .side-resize::before {
+  display: block;
+}
+/* Полоса вкладок панели, как в терминале: вкладку тащат на другое место или в другую панель. */
+.chat-tabs {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  height: 52px;
+  padding: 0 var(--s-3) 0 var(--s-4);
+  overflow: hidden;
+}
+.chat-tab {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 34px;
+  border-radius: var(--r-m);
+  color: var(--text-3);
+  cursor: grab;
+}
+.chat-tab.is-chat {
+  flex: none;
+  cursor: default;
+}
+.chat-tab:hover {
+  background: var(--bg-4);
+  color: var(--text-1);
+}
+.chat-tab.is-on {
+  background: var(--bg-5);
+  color: var(--text-1);
+}
+.chat-tab-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+  height: 100%;
+  padding: 0 var(--s-2) 0 var(--s-3);
+  color: inherit;
+  font-size: var(--fs-13);
+  cursor: inherit;
+}
+.chat-tab.is-chat .chat-tab-pick {
+  padding-right: var(--s-3);
+}
+.chat-tab-pick > svg {
+  flex: none;
+}
+.chat-tab-pick > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.chat-tab-close {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin-right: 6px;
+  border-radius: 6px;
+  color: var(--text-3);
+  opacity: 0;
+}
+.chat-tab:hover .chat-tab-close,
+.chat-tab.is-on .chat-tab-close,
+.chat-tab-close:focus-visible {
+  opacity: 1;
+}
+.chat-tab-close:hover {
+  background: var(--bg-4);
+  color: var(--text-1);
+}
+.chat-tabs .chat-side-head-btn {
+  margin-left: var(--s-1);
 }
 .chat-side-body > .browser,
 .chat-side-body > .browser-empty {
