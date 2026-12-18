@@ -12,7 +12,6 @@ import { RUN_VERSION } from './migrate.js';
 import { MODE_FIRST, MODE_LIMIT } from './modes.js';
 import { killGroup, killPid } from './proc.js';
 import { backgroundProcessGroups, runProcessGroups } from './run-processes.js';
-import { isInside } from './files.js';
 import { afterChecks } from './route.js';
 import { IMPL_LIMIT, StopSignal } from './runtime.js';
 import { attachmentsDir, saveAttachments } from './services/attachments.js';
@@ -618,10 +617,10 @@ export async function deleteRun(k: Kernel, id: string, deleteBranch: boolean) {
   );
   await stopPreview(k, id);
   if (r) {
-    if (r.workspace !== 'branch' && isInside(k.store.worktreesDir(), r.worktreePath) && fs.existsSync(r.worktreePath))
+    if (r.workspace !== 'branch' && k.store.ownsWorktree(r.worktreePath) && fs.existsSync(r.worktreePath))
       await git.removeWorktree(r.projectPath, r.worktreePath).catch(traced('deleteRun: worktree'));
     if (deleteBranch) await git.deleteBranch(r.projectPath, r.branch).catch(traced('deleteRun: branch'));
-    if (r.root && isInside(k.store.worktreesDir(), r.root.dir)) await removeRepoWorktrees(git, r, deleteBranch);
+    if (r.root && k.store.ownsWorktree(r.root.dir)) await removeRepoWorktrees(git, r, deleteBranch);
   }
   for (const dir of [attachmentsDir(k, id), path.join(k.opts.dataDir, 'visual', id)]) fs.rmSync(dir, { recursive: true, force: true });
   if (r) k.leaveGate(r, 'delete');

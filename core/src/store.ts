@@ -1,5 +1,8 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { isInside } from './files.js';
 import { migrateRun } from './migrate.js';
 import { trace } from './trace.js';
 import { normalizeHistoryOrg, type HistoryOrg, type ManagerMessage, type ProjectConfig, type RunFile, type RunSummary } from './types.js';
@@ -39,8 +42,28 @@ export class RunStore {
     fs.mkdirSync(this.logsDir, { recursive: true });
   }
 
-  worktreesDir(): string {
-    return path.join(this.dataDir, 'worktrees');
+  /**
+   * Каталог для новых рабочих копий. На macOS данные лежат в «Application Support» — с пробелом, а на нём падают
+   * сборщики, которые склеивают путь в URI без экранирования (CocoaPods у React Native, issue #92). Тогда копии
+   * уходят в ~/.purpleflow: в имени — хэш каталога данных, чтобы dev-сборка и e2e не делили копии с основной.
+   */
+  worktreesDir(homeDir = os.homedir()): string {
+    const own = path.join(this.dataDir, 'worktrees');
+    if (!/\s/.test(own)) return own;
+    const tag = crypto.createHash('sha1').update(path.resolve(this.dataDir)).digest('hex').slice(0, 8);
+    const spaceless = path.join(homeDir, '.purpleflow', `worktrees-${tag}`);
+    // Пробел и в домашнем каталоге (Windows: «C:\Users\Имя Фамилия») — переезжать некуда.
+    return /\s/.test(spaceless) ? own : spaceless;
+  }
+
+  /** Рабочая копия наша — в каталоге для новых или в прежнем: прогоны до переезда остались на своих местах. */
+  ownsWorktree(p: string, homeDir = os.homedir()): boolean {
+    return [this.worktreesDir(homeDir), path.join(this.dataDir, 'worktrees')].some((d) => isInside(d, p));
+  }
+
+  /** Все каталоги с нашими рабочими копиями — для поиска брошенных. */
+  worktreeRoots(homeDir = os.homedir()): string[] {
+    return [...new Set([this.worktreesDir(homeDir), path.join(this.dataDir, 'worktrees')])];
   }
 
   private readIndex(): IndexEntry[] {

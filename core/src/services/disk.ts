@@ -1,7 +1,6 @@
 // Место на диске: что занимают данные PurpleFlow и что можно почистить.
 import fs from 'node:fs';
 import path from 'node:path';
-import { isInside } from '../files.js';
 import { Git } from '../git.js';
 import type { Kernel } from '../kernel.js';
 import { browserLeftovers, screenshots, sizeOfAll, subdirs } from '../storage.js';
@@ -21,13 +20,15 @@ function knownWorktrees(k: Kernel): Set<string> {
 
 export async function getStorage(k: Kernel): Promise<StorageItem[]> {
   const runs = runsWithFiles(k);
-  const wtRoot = k.store.worktreesDir();
-  const own = (r: RunFile) => r.workspace !== 'branch' && !r.worktreeRemoved && fs.existsSync(runDir(r)) && isInside(wtRoot, runDir(r));
+  const own = (r: RunFile) => r.workspace !== 'branch' && !r.worktreeRemoved && fs.existsSync(runDir(r)) && k.store.ownsWorktree(runDir(r));
   const ended = (r: RunFile) => r.status === 'finished' || r.status === 'cancelled';
   const done = runs.filter((r) => own(r) && ended(r));
   const active = runs.filter((r) => own(r) && !ended(r));
   const known = knownWorktrees(k);
-  const orphan = subdirs(wtRoot).filter((d) => !known.has(path.resolve(d)) && !path.basename(d).startsWith('merge-'));
+  const orphan = k.store
+    .worktreeRoots()
+    .flatMap(subdirs)
+    .filter((d) => !known.has(path.resolve(d)) && !path.basename(d).startsWith('merge-'));
   const visualRoot = path.join(k.opts.dataDir, 'visual');
   const leftovers = browserLeftovers(visualRoot);
   const shots = screenshots(visualRoot);
@@ -87,11 +88,10 @@ export async function cleanStorage(k: Kernel, id: StorageItem['id']): Promise<nu
   const before = (await getStorage(k)).find((x) => x.id === id)?.bytes ?? 0;
   const tools = await k.tools(['git']);
   const git = new Git(tools.git, k.opts.env);
-  const wtRoot = k.store.worktreesDir();
   if (id === 'worktrees-done') {
     for (const r of runsWithFiles(k)) {
       if (r.workspace === 'branch' || r.worktreeRemoved || !(r.status === 'finished' || r.status === 'cancelled')) continue;
-      if (!isInside(wtRoot, r.worktreePath) || k.driving.has(r.id)) continue;
+      if (!k.store.ownsWorktree(r.worktreePath) || k.driving.has(r.id)) continue;
       await stopPreview(k, r.id);
       // Сначала помечаем: дальше run.json пишется только в данные приложения и worktree не пересоздаётся.
       r.worktreeRemoved = true;
@@ -101,7 +101,7 @@ export async function cleanStorage(k: Kernel, id: StorageItem['id']): Promise<nu
     }
   } else if (id === 'worktrees-orphan') {
     const known = knownWorktrees(k);
-    for (const d of subdirs(wtRoot)) {
+    for (const d of k.store.worktreeRoots().flatMap(subdirs)) {
       if (known.has(path.resolve(d)) || path.basename(d).startsWith('merge-')) continue;
       // Worktree знает свой репозиторий по файлу .git — снимаем регистрацию там же.
       let gitdir: string | null = null;
