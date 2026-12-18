@@ -60,8 +60,9 @@ jobs:
       - name: Тег совпадает с версией приложения
         shell: bash
         run: test "$(node -p "require('./app/package.json').version")" = "$GITHUB_REF_NAME"
+      # rpm-пакет собирает rpmbuild, pacman-пакет — fpm, которому нужен bsdtar: на раннере Ubuntu нет ни того, ни другого.
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y rpm
+        run: sudo apt-get update && sudo apt-get install -y rpm libarchive-tools
       - name: Сборка и загрузка в черновик
         shell: bash
         working-directory: app

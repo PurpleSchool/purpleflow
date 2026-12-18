@@ -63,7 +63,25 @@ linux:
   # (sips -z N N build/icon.png --out build/icons/NxN.png).
   icon: build/icons
   syncDesktopName: true
-  target: [AppImage, deb, rpm]
+  target: [AppImage, deb, rpm, pacman]
   category: Development
   maintainer: PurpleSchool
   artifactName: PurpleFlow-${version}-${arch}.${ext}
+# Arch Linux. Зависимости по умолчанию у electron-builder устарели: http-parser убран из репозиториев Arch,
+# libappindicator-gtk3 переехал в AUR — pacman -U с ними не поставит пакет. Список — то, что нужно Electron.
+pacman:
+  # Имена пакетов в Arch — строчными; без этого fpm возьмёт productName (PurpleFlow).
+  packageName: purpleflow
+  depends:
+    - alsa-lib
+    - at-spi2-core
+    - gcc-libs
+    - glibc
+    - gtk3
+    - libnotify
+    - libsecret
+    - libxss
+    - libxtst
+    - nss
+    - util-linux-libs
+    - xdg-utils

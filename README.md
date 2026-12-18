@@ -112,6 +112,8 @@ flowchart LR
 | --- | --- | --- |
 | [PurpleFlow-Installer.dmg](https://github.com/PurpleSchool/purpleflow/releases/latest/download/PurpleFlow-Installer.dmg) | [x64](https://github.com/PurpleSchool/purpleflow/releases/latest/download/PurpleFlow-Installer-x64.exe) · [ARM](https://github.com/PurpleSchool/purpleflow/releases/latest/download/PurpleFlow-Installer-arm64.exe) | [deb (Ubuntu, Debian)](https://github.com/PurpleSchool/purpleflow/releases/latest/download/PurpleFlow-Installer-amd64.deb) · [rpm (Fedora, RHEL)](https://github.com/PurpleSchool/purpleflow/releases/latest/download/PurpleFlow-Installer-x86_64.rpm) · [AppImage](https://github.com/PurpleSchool/purpleflow/releases/latest/download/PurpleFlow-Installer-x86_64.AppImage) |
 
+**Arch Linux:** `yay -S purpleflow-bin` из [AUR](https://aur.archlinux.org/packages/purpleflow-bin) — обновления приходят через pacman. Или пакет `.pacman` со страницы [Releases](https://github.com/PurpleSchool/purpleflow/releases/latest): `sudo pacman -U PurpleFlow-*.pacman`, дальше приложение обновляется само.
+
 Или по шагам:
 
 **1. Скачайте PurpleFlow** на [purpleschool.ru/flow](https://purpleschool.ru/flow) или со страницы [Releases](https://github.com/PurpleSchool/purpleflow/releases/latest) для macOS, Windows или Linux. При первом запуске кнопка «Настроить» сама поставит недостающие Node.js, `claude`, `codex` и OpenSpec. Отдельно понадобится только git. Дальше приложение будет предлагать обновления.

@@ -1,0 +1,70 @@
+name: AUR
+
+# Пакет purpleflow-bin в AUR — после того как черновик релиза опубликован вручную: из черновика .deb не скачать.
+# Шаблон — packaging/aur/PKGBUILD; сюда подставляются версия и суммы, в AUR уходят PKGBUILD и .SRCINFO.
+# Нужен секрет AUR_SSH_KEY: закрытый ключ аккаунта AUR, который сопровождает purpleflow-bin. Без него — пропуск.
+on:
+  release:
+    types: [published]
+  # Повторить для уже опубликованного релиза (например, после сбоя или когда ключ только появился).
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Опубликованный релиз, например 0.18.0'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  aur:
+    name: Обновить purpleflow-bin
+    # pkgver в Arch не допускает «-»: предварительные выпуски (0.18.0-beta.1) в AUR не идут.
+    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    env:
+      TAG: ${{ inputs.tag || github.event.release.tag_name }}
+      AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
+    steps:
+      - name: Есть ли ключ AUR
+        id: key
+        run: |
+          if [ -z "$AUR_SSH_KEY" ]; then echo "::warning::Нет секрета AUR_SSH_KEY: AUR не обновлён"; else echo ok=1 >> "$GITHUB_OUTPUT"; fi
+      - if: steps.key.outputs.ok
+        run: pacman -Syu --noconfirm --needed git openssh
+      - if: steps.key.outputs.ok
+        uses: actions/checkout@v4
+      - name: PKGBUILD и .SRCINFO новой версии
+        if: steps.key.outputs.ok
+        run: |
+          case "$TAG" in *-*) echo "::error::$TAG — предварительный выпуск, pkgver не может содержать «-»"; exit 1;; esac
+          url=https://github.com/PurpleSchool/purpleflow
+          # Суммы — от тех же адресов, что в source=(): .deb из релиза и LICENSE на теге.
+          deb=$(curl -fsSL "$url/releases/download/$TAG/PurpleFlow-$TAG-amd64.deb" | sha256sum | cut -d' ' -f1)
+          lic=$(curl -fsSL "https://raw.githubusercontent.com/PurpleSchool/purpleflow/$TAG/LICENSE" | sha256sum | cut -d' ' -f1)
+          mkdir -p /tmp/aur && cp packaging/aur/PKGBUILD /tmp/aur/
+          cd /tmp/aur
+          sed -i -e "s/^pkgver=.*/pkgver=$TAG/" -e "s/^pkgrel=.*/pkgrel=1/" PKGBUILD
+          sed -i -z -E "s/sha256sums=\('[0-9a-f]+'\n( +)'[0-9a-f]+'\)/sha256sums=('$deb'\n\1'$lic')/" PKGBUILD
+          grep -q "$deb" PKGBUILD && grep -q "$lic" PKGBUILD
+          # makepkg не работает от root, а в контейнере мы root.
+          useradd -m builder && chown -R builder /tmp/aur
+          su builder -c 'makepkg --printsrcinfo' > .SRCINFO
+          cat .SRCINFO
+      - name: Отправить в AUR
+        if: steps.key.outputs.ok
+        run: |
+          install -dm700 ~/.ssh
+          printf '%s\n' "$AUR_SSH_KEY" > ~/.ssh/aur && chmod 600 ~/.ssh/aur
+          ssh-keyscan -t ed25519,rsa aur.archlinux.org >> ~/.ssh/known_hosts
+          export GIT_SSH_COMMAND='ssh -i ~/.ssh/aur -o IdentitiesOnly=yes'
+          git clone ssh://aur@aur.archlinux.org/purpleflow-bin.git /tmp/repo
+          cp /tmp/aur/PKGBUILD /tmp/aur/.SRCINFO /tmp/repo/
+          cd /tmp/repo
+          git config user.name 'PurpleSchool'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add PKGBUILD .SRCINFO
+          if git diff --cached --quiet; then echo "В AUR уже $TAG"; exit 0; fi
+          git commit -m "Update to $TAG"
+          git push origin master

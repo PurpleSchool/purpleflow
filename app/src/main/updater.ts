@@ -51,7 +51,12 @@ export function checkForUpdatesNow() {
   if (state.kind === 'checking' || state.kind === 'downloading' || state.kind === 'ready') return;
   dispatch({ type: 'check-started' });
   if (!active) return dispatch({ type: 'error', message: 'Обновления работают только в собранном приложении' });
-  void autoUpdater.checkForUpdates().catch((e: Error) => dispatch(failure(e)));
+  // null без событий — обновлялка выключена: сборку из AUR и других репозиториев обновляет менеджер пакетов.
+  // Без ответа окно так и висело бы на «Проверяем».
+  void autoUpdater
+    .checkForUpdates()
+    .then((r) => r ?? dispatch({ type: 'error', message: 'Эту сборку обновляет менеджер пакетов системы' }))
+    .catch((e: Error) => dispatch(failure(e)));
 }
 
 export function downloadUpdate() {
