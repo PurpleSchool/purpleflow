@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import net from 'node:net';
 import test from 'node:test';
-import { expandPorts, freePort, portFree } from './net.js';
+import { expandPorts, freePort, listenLocal, portFree } from './net.js';
 
 const listen = (port: number, host = '127.0.0.1') =>
   new Promise<net.Server>((resolve, reject) => {
@@ -56,4 +56,29 @@ test('expandPorts: без желаемых — любые свободные, к
   const r = await expandPorts('http://localhost:{port}', 'npm start');
   assert.ok(r.port > 0);
   assert.deepEqual(Object.keys(r.ports), ['']);
+});
+
+test('listenLocal: временный сбой listen повторяет, иной — отдаёт отказом, а не роняет процесс', async () => {
+  // Сервер, у которого первые listen падают с заданными кодами.
+  const flaky = (codes: string[]) => {
+    const srv = net.createServer();
+    const real = srv.listen.bind(srv);
+    let n = 0;
+    srv.listen = ((...args: Parameters<net.Server['listen']>) => {
+      const code = codes[n++];
+      if (!code) return real(...args);
+      queueMicrotask(() => srv.emit('error', Object.assign(new Error(`listen ${code}`), { code })));
+      return srv;
+    }) as net.Server['listen'];
+    return srv;
+  };
+
+  const ok = flaky(['ENOBUFS', 'ENOBUFS']);
+  const port = await listenLocal(ok, 4, 1);
+  assert.ok(port > 0);
+  assert.equal(ok.listenerCount('error'), 0, 'обработчики попыток сняты');
+  await close(ok);
+
+  await assert.rejects(listenLocal(flaky(['EACCES']), 4, 1), /EACCES/);
+  await assert.rejects(listenLocal(flaky(['ENOBUFS', 'ENOBUFS', 'ENOBUFS']), 3, 1), /ENOBUFS/);
 });

@@ -76,6 +76,34 @@ export async function portFree(port: number): Promise<boolean> {
   });
 }
 
+/** Сбои, после которых стоит повторить: системе на миг не хватило буферов или дескрипторов (macOS: ENOBUFS). */
+const TRANSIENT_LISTEN = new Set(['ENOBUFS', 'EMFILE', 'ENFILE', 'EAGAIN']);
+
+/**
+ * Поднять сервер на 127.0.0.1 и свободном порту. Без обработчика error сбой listen — необработанное исключение,
+ * которое роняет процесс (GlitchTip PURPLEFLOW-V: listen ENOBUFS), а ожидающий промис не завершается никогда.
+ * Временные сбои повторяем с паузой, остальные и последний — отказом промиса: вызывающий решает, как жить без сервера.
+ */
+export async function listenLocal(server: net.Server, attempts = 4, delayMs = 250): Promise<number> {
+  for (let i = 1; ; i++) {
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const fail = (e: Error) => reject(e);
+        server.once('error', fail);
+        server.listen(0, '127.0.0.1', () => {
+          server.off('error', fail);
+          resolve();
+        });
+      });
+      return (server.address() as net.AddressInfo).port;
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code ?? '';
+      if (i >= attempts || !TRANSIENT_LISTEN.has(code)) throw e;
+      await new Promise((r) => setTimeout(r, delayMs * i));
+    }
+  }
+}
+
 /** Свободный TCP-порт на localhost. */
 export function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {

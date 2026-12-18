@@ -4,8 +4,9 @@
 // Адрес у каждого чата свой и подписан ключом этого запуска: чужой процесс на машине к вкладкам не подключится.
 import crypto from 'node:crypto';
 import http from 'node:http';
-import type { AddressInfo, Socket } from 'node:net';
+import type { Socket } from 'node:net';
 import { app, webContents, type WebContents } from 'electron';
+import { listenLocal } from '@purpleflow/core';
 
 interface Tab {
   chatId: string;
@@ -510,6 +511,5 @@ export async function startChatWeb(getHost: () => ChatWebHost | null): Promise<v
       client.closed();
     };
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  port = (server.address() as AddressInfo).port;
+  port = await listenLocal(server);
 }

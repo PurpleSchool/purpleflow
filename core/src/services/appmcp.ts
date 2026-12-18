@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import http from 'node:http';
 import type { ExtraMcp } from '../agents/common.js';
 import type { Kernel } from '../kernel.js';
+import { listenLocal } from '../net.js';
 import { getChat, startChatPreview } from './chat.js';
 import { getPreview, stopPreview } from './preview.js';
 import { getProjectConfig, saveProjectConfig } from './projects.js';
@@ -193,10 +194,9 @@ async function ensureServer(k: Kernel): Promise<{ port: number; key: Buffer }> {
       }
     });
   });
-  await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', resolve));
+  const port = await listenLocal(srv);
   // Ядро не держит этим сервером процесс живым.
   srv.unref();
-  const port = (srv.address() as { port: number }).port;
   server = { port, key };
   return server;
 }

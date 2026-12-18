@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { BrowserWindow, app, clipboard, dialog, ipcMain, type WebContents } from 'electron';
+import { listenLocal } from '@purpleflow/core';
 import { nodesFromClipboard } from '../../../design/src/clipboard';
 import { fixOps, lintDesign, rawValues, tokensForLint } from '../../../design/src/lint';
 import { tokenSet, tokensCss, tokensJson, tokensTailwind } from '../../../design/src/codegen';
@@ -1861,6 +1862,5 @@ export async function startDesignMcp(): Promise<void> {
       }
     });
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  port = (server.address() as { port: number }).port;
+  port = await listenLocal(server);
 }
