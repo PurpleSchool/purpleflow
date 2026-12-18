@@ -126,6 +126,8 @@ The app is free either way.
 | --- | --- | --- |
 | [PurpleFlow-Installer.dmg](https://github.com/PurpleSchool/purpleflow/releases/latest/download/PurpleFlow-Installer.dmg) | [x64](https://github.com/PurpleSchool/purpleflow/releases/latest/download/PurpleFlow-Installer-x64.exe) · [ARM](https://github.com/PurpleSchool/purpleflow/releases/latest/download/PurpleFlow-Installer-arm64.exe) | [deb (Ubuntu, Debian)](https://github.com/PurpleSchool/purpleflow/releases/latest/download/PurpleFlow-Installer-amd64.deb) · [rpm (Fedora, RHEL)](https://github.com/PurpleSchool/purpleflow/releases/latest/download/PurpleFlow-Installer-x86_64.rpm) · [AppImage](https://github.com/PurpleSchool/purpleflow/releases/latest/download/PurpleFlow-Installer-x86_64.AppImage) |
 
+**Arch Linux:** a community package is available in the AUR — [`purpleflow-bin`](https://aur.archlinux.org/packages/purpleflow-bin). Install it with an AUR helper: `yay -S purpleflow-bin`. Updates come through pacman rather than from inside the app.
+
 Or step by step:
 
 You need Node.js ≥ 22.18, git, and the agents:
