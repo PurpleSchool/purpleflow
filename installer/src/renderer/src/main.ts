@@ -126,7 +126,7 @@ const version = (x: StepState) => (x.detail && /^\d/.test(x.detail) ? x.detail :
 const pfInstalled = () => isOk(step('purpleflow'));
 const signedIn = () => Boolean(s.email) || (s.hasKey && !s.needLogin);
 const changes = () => ({
-  enable: s.clients.filter((c) => s.wanted[c.id] && !c.configured).map((c) => c.id),
+  enable: s.clients.filter((c) => s.wanted[c.id] && !c.configured && !c.scanError).map((c) => c.id),
   disable: s.clients.filter((c) => !s.wanted[c.id] && c.configured).map((c) => c.id),
 });
 const envPending = () => (['node', 'git'] as StepId[]).some((id) => !isOk(step(id)));
@@ -190,7 +190,7 @@ function toolRow(t: Tool, present: [Family, ClientInfo][]): string {
   const two = present.length > 1;
   // Под названием — только то, что требует внимания: ошибка настройки.
   const errors = present
-    .map(([f, c]) => [f, s.results[c.id]] as const)
+    .map(([f, c]) => [f, c.scanError && s.results[c.id]?.ok !== false ? { ok: false, error: c.scanError } : s.results[c.id]] as const)
     .filter(([, r]) => r && !r.ok)
     .map(([f, r]) => `<span class="cstatus err">${two ? `${FAMILY_LABEL[f]}: ` : ''}${esc(r!.error ?? 'не получилось')}</span>`);
   const off = present.every(([, c]) => !s.wanted[c.id] && !c.configured);
@@ -207,8 +207,8 @@ function toolRow(t: Tool, present: [Family, ClientInfo][]): string {
       <div class="pills">${present
         .map(([f, c]) =>
           toggle(c.id, FAMILY_LABEL[f], Boolean(s.wanted[c.id]), {
-            disabled: s.phase !== 'ready',
-            pending: s.phase === 'ready' && Boolean(s.wanted[c.id]) !== c.configured,
+            disabled: s.phase !== 'ready' || (Boolean(c.scanError) && !c.configured),
+            pending: s.phase === 'ready' && (!c.scanError || c.configured) && Boolean(s.wanted[c.id]) !== c.configured,
             busy: s.running.has(c.id),
           }),
         )
@@ -375,7 +375,16 @@ function clientTaskState(id: string, removing: boolean): Omit<Task, 'key'> {
   const fin = s.finished[id];
   if (r && !r.ok) return { icon, title, state: 'err', text: r.error ?? 'не получилось' };
   if (r?.ok || fin === 'done')
-    return { icon, title, state: 'ok', text: removing ? 'отключено' : `подключено${r?.model ? ` · ${r.model}` : ''}` };
+    return {
+      icon,
+      title,
+      state: 'ok',
+      text: removing
+        ? r?.notes?.length
+          ? `отключено. ${r.notes.join(' ')}`
+          : 'отключено'
+        : `подключено${r?.model ? ` · ${r.model}` : ''}`,
+    };
   if (fin === 'failed') return { icon, title, state: 'err', text: 'не получилось' };
   if (s.job?.done) return { icon, title, state: 'err', text: s.error || 'не выполнено' };
   const st = s.stage[id];
@@ -609,7 +618,6 @@ async function apply() {
       s.hasKey = scan.hasKey;
     }
   }
-  // Что не получилось, остаётся в прежнем положении — переключатель не врёт о состоянии.
   s.wanted = Object.fromEntries(s.clients.map((c) => [c.id, c.configured]));
   // Не встал PurpleFlow — переключатель остаётся включённым: «Настроить» попробует снова.
   s.pfWanted = s.pfWanted && !pfInstalled();

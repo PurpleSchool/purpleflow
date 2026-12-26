@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as TOML from 'smol-toml';
@@ -8,7 +9,9 @@ type TomlObject = Record<string, unknown>;
 
 /** Parses a TOML file. Returns undefined if missing; throws if present but unparsable (caller decides how to surface that). */
 export function readToml<T = TomlObject>(filePath: string): T | undefined {
-  if (!fs.existsSync(filePath)) return undefined;
+  const stat = fs.statSync(filePath, { throwIfNoEntry: false });
+  if (!stat) return undefined;
+  if (!stat.isFile()) throw new Error(`Для чтения TOML нужен обычный файл: ${filePath}.`);
   return TOML.parse(fs.readFileSync(filePath, 'utf8')) as T;
 }
 
@@ -78,4 +81,26 @@ export function removeTomlField(filePath: string, keyPath: string[]): void {
 
   backupFile(filePath);
   fs.writeFileSync(filePath, TOML.stringify(data), 'utf8');
+}
+
+/** Замена существующего файла через временный в том же каталоге. Сохраняем симлинк и права файла. */
+export function replaceToml(file: string, data: object): void {
+  const target = fs.realpathSync(file);
+  const { mode } = fs.statSync(target);
+  if (!(mode & 0o222)) throw new Error(`Файл ${file} доступен только для чтения.`);
+  fs.accessSync(target, fs.constants.W_OK);
+  const content = TOML.stringify(data);
+  const temp = path.join(path.dirname(target), `.${randomUUID()}.tmp`);
+  const fd = fs.openSync(temp, 'wx', 0o600);
+  try {
+    try {
+      fs.writeFileSync(fd, content);
+      if (process.platform !== 'win32') fs.fchmodSync(fd, mode & 0o777);
+    } finally {
+      fs.closeSync(fd);
+    }
+    fs.renameSync(temp, target);
+  } finally {
+    fs.rmSync(temp, { force: true });
+  }
 }

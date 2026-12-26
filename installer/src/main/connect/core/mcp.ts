@@ -4,13 +4,13 @@
 // не видят переменных из ~/.zshrc (та же причина, по которой ключ Codex и OpenCode лежит в их конфигах).
 import path from 'node:path';
 import { readJsonc, writeJsoncField, removeJsoncField } from './jsonc.js';
-import { readToml, writeTomlField, removeTomlField } from './toml.js';
+import { writeTomlField } from './toml.js';
 import { linuxConfigHome } from './os.js';
 import { MCP_NAME, MCP_URL } from '../constants.js';
 
 const bearer = (apiKey: string) => `Bearer ${apiKey}`;
 
-type Servers = Record<string, { url?: string; httpUrl?: string } | undefined>;
+export type Servers = Record<string, { url?: string; httpUrl?: string } | undefined>;
 
 /** Сервер с нашим именем и нашим адресом: чужой сервер с тем же именем не трогаем. */
 function ours(servers: Servers | undefined): boolean {
@@ -35,9 +35,7 @@ export const codexMcp = {
     writeTomlField(file, ['mcp_servers', MCP_NAME], { url: MCP_URL, http_headers: { Authorization: bearer(apiKey) } });
     return `MCP PurpleSchool подключён к Codex (${file}): проверьте командой /mcp.`;
   },
-  remove(file: string): void {
-    if (ours(readToml<{ mcp_servers?: Servers }>(file)?.mcp_servers)) removeTomlField(file, ['mcp_servers', MCP_NAME]);
-  },
+  owns: ours,
 };
 
 /** OpenCode: opencode.json → mcp.purpleschool (type remote). */

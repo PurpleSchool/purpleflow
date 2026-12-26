@@ -53,6 +53,7 @@ export async function scan(): Promise<ClientInfo[]> {
   for (const { service, target } of visibleTargets()) {
     let installed: boolean;
     let configured: boolean;
+    let scanError: string | undefined;
     try {
       installed = Boolean(await target.detect());
     } catch {
@@ -60,8 +61,10 @@ export async function scan(): Promise<ClientInfo[]> {
     }
     const available = installed || ALWAYS.includes(target.id);
     try {
-      configured = Boolean(await (target.isConfigured ?? target.detect)());
-    } catch {
+      if (target.inspect) ({ configured, error: scanError } = target.inspect());
+      else configured = Boolean(await (target.isConfigured ?? target.detect)());
+    } catch (error) {
+      if (target.inspect) scanError = message(error);
       configured = false;
     }
     if (!available && !configured) continue;
@@ -73,6 +76,7 @@ export async function scan(): Promise<ClientInfo[]> {
       installed,
       title: TITLES[target.id] ?? `${target.title} · ${family === 'claude' ? 'Claude' : 'GPT'}`,
       configured,
+      ...(scanError ? { scanError } : {}),
     });
   }
   return list;
@@ -173,11 +177,9 @@ export async function applyChanges(
 
   for (const service of services) {
     const on = service.targets.filter((t) => enable.includes(t.id));
-    // Общие файлы Claude Code чистятся последними: их могут ещё использовать другие отключаемые клиенты.
-    const off = [
-      ...service.targets.filter((t) => disable.includes(t.id) && t.id !== 'claude-code-cli'),
-      ...service.targets.filter((t) => disable.includes(t.id) && t.id === 'claude-code-cli'),
-    ];
+    // Сначала отключаем потребителей общих настроек и переменных окружения.
+    const last = service.authScheme === 'openai' ? 'openai-codex-cli' : 'claude-code-cli';
+    const off = service.targets.filter((t) => disable.includes(t.id)).sort((a, b) => Number(a.id === last) - Number(b.id === last));
 
     if (on.length > 0) {
       for (const t of on) progress({ id: t.id, status: 'running', stage: 'queued' });
