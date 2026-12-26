@@ -1622,7 +1622,8 @@ test('removeShellEnvVars и readShellEnvVar пропускают каталог,
           '--input-type=module',
           '-e',
           `
-        import { readShellEnvVar, removeShellEnvVars } from './src/main/connect/core/shellRc.ts';
+        import shellRc from './src/main/connect/core/shellRc.ts';
+        const { readShellEnvVar, removeShellEnvVars } = shellRc;
         const result = removeShellEnvVars(['OPENAI_API_KEY']);
         if (readShellEnvVar('OPENAI_API_KEY') !== undefined || result.removed || !result.warning) process.exit(1);
       `,
