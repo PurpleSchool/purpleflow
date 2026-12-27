@@ -70,7 +70,8 @@ export function buildClaudeCodeCli(consumers: { key: readonly Target[]; core: re
             : 'Переменные Claude CLI с нашим адресом прокси не найдены — окружение сохранено.',
         );
       } else {
-        const { file, removed } = removeShellEnvVars(keys);
+        const { file, removed, warning } = removeShellEnvVars(keys);
+        if (warning) throw new Error(warning);
         notes.push(
           removed ? `Из общего блока в ${file} убраны: ${keys.join(', ')}.` : `В ${file} не нашлось наших переменных — нечего убирать.`,
         );

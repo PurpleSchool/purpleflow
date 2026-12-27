@@ -9,6 +9,7 @@ export interface ClientInfo {
   title: string;
   /** Уже подключено к PurpleSchool. */
   configured: boolean;
+  scanError?: string;
   /** Приложение стоит на компьютере. Нет — агент из терминала поставим при включении. */
   installed: boolean;
 }

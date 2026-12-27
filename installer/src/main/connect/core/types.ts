@@ -39,6 +39,7 @@ export interface Target {
    * our specific file exists, etc.) — used to pre-select it in the uninstall list. Falls back
    * to `detect` (tool present at all) when omitted.
    */
+  inspect?: () => { configured: boolean; error?: string };
   isConfigured?: () => Promise<boolean> | boolean;
   /** Surgically reverts exactly what apply() added, leaving everything else untouched. No-op if never applied. */
   remove?: (ctx: SetupContext) => Promise<ApplyResult | void>;

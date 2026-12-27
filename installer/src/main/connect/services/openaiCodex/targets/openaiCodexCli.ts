@@ -1,17 +1,23 @@
-import { note } from '../../../core/notes.js';
+import fs from 'node:fs';
 import path from 'node:path';
+import { TomlError } from 'smol-toml';
+import { note } from '../../../core/notes.js';
 import { commandExists, homeDir } from '../../../core/os.js';
 import { ensureAssistantCli } from '../../../core/applications.js';
-import { removeShellEnvVars, removeWindowsUserEnvVars } from '../../../core/shellRc.js';
-import { readToml, writeTomlField, removeTomlField } from '../../../core/toml.js';
-import { codexMcp } from '../../../core/mcp.js';
+import { hasWindowsUserEnvVar, removeFromAllShellRcs, removeWindowsUserEnvVars } from '../../../core/shellRc.js';
+import { replaceToml, readToml, writeTomlField, removeTomlField } from '../../../core/toml.js';
+import { backupFile } from '../../../core/backup.js';
+import { isDryRun } from '../../../core/runtime.js';
+import { codexMcp, type Servers } from '../../../core/mcp.js';
 import type { SetupContext, Target } from '../../../core/types.js';
 
 export function codexConfigPath(): string {
-  return path.join(process.env.CODEX_HOME ?? path.join(homeDir(), '.codex'), 'config.toml');
+  const codexHome = process.env.CODEX_HOME?.trim();
+  return path.join(codexHome ? path.resolve(codexHome) : path.join(homeDir(), '.codex'), 'config.toml');
 }
 
 interface CodexConfig {
+  mcp_servers?: Servers;
   model?: string;
   model_provider?: string;
   profile?: string;
@@ -73,7 +79,7 @@ export function setOpenaiKeyConsumers(targets: readonly Target[]): void {
 
 async function keyStillUsed(ctx: SetupContext): Promise<boolean> {
   for (const target of keyConsumers) {
-    if (ctx.removedTargetIds?.includes(target.id)) continue;
+    if (ctx.dryRun && ctx.removedTargetIds?.includes(target.id)) continue;
     try {
       if (await target.isConfigured?.()) return true;
     } catch {
@@ -81,6 +87,83 @@ async function keyStillUsed(ctx: SetupContext): Promise<boolean> {
     } // Нечитаемая настройка не доказывает, что ключ не нужен.
   }
   return false;
+}
+
+function configFiles() {
+  const main = codexConfigPath();
+  const dir = path.dirname(main);
+  const files = [main];
+  const errors: string[] = [];
+  try {
+    for (const name of fs.readdirSync(dir)) {
+      if (name.endsWith('.config.toml')) files.push(path.join(dir, name));
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
+      errors.push(`Не удалось перечислить профили Codex в ${dir}. Проверьте права доступа.`);
+  }
+  return { files, errors };
+}
+
+function readConfig(file: string): CodexConfig | undefined {
+  try {
+    if (!fs.lstatSync(file, { throwIfNoEntry: false })) return undefined;
+    return readToml<CodexConfig>(file);
+  } catch (error) {
+    // Ошибка парсера может содержать строку с ключом.
+    if (error instanceof TomlError)
+      throw new Error(`Не удалось разобрать ${file}. Проверьте синтаксис TOML в строке ${error.line}.`, { cause: error });
+    throw new Error(`Не удалось прочитать файл Codex ${file}. Проверьте путь и права доступа.`, { cause: error });
+  }
+}
+
+function hasProxy(config: CodexConfig): boolean {
+  return (
+    config.model_provider === 'purpleschool' ||
+    config.model_providers?.purpleschool !== undefined ||
+    Object.values(config.profiles ?? {}).some((profile) => profile.model_provider === 'purpleschool') ||
+    codexMcp.owns(config.mcp_servers)
+  );
+}
+
+function disconnect(file: string, config: CodexConfig, notes: string[]): void {
+  delete config.model_providers?.purpleschool;
+  if (codexMcp.owns(config.mcp_servers)) delete config.mcp_servers?.purpleschool;
+  for (const settings of [config, ...Object.values(config.profiles ?? {})]) {
+    if (settings.model_provider !== 'purpleschool') continue;
+    delete settings.model_provider;
+  }
+  if (isDryRun()) return;
+  try {
+    backupFile(file);
+  } catch {
+    notes.push(`Резервная копия ${file} не создана. Проверьте права на каталог резервных копий.`);
+  }
+  try {
+    replaceToml(file, config);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    throw new Error(`Не удалось записать ${file}${code ? ` (${code})` : ''}. Проверьте права на запись в файл и его каталог.`, {
+      cause: error,
+    });
+  }
+  const saved = readConfig(file);
+  if (!saved) throw new Error(`После записи не найден файл настроек Codex ${file}.`);
+  if (hasProxy(saved)) throw new Error(`В ${file} остались настройки PurpleSchool. Проверьте, не перезаписывает ли их другое приложение.`);
+}
+
+function inspectCodex() {
+  let configured = false;
+  const { files, errors } = configFiles();
+  for (const file of files) {
+    try {
+      const config = readConfig(file);
+      if (config && hasProxy(config)) configured = true;
+    } catch (error) {
+      errors.push(error instanceof Error ? error.message : `Не удалось проверить ${file}.`);
+    }
+  }
+  return { configured, error: errors.length ? errors.join(' ') : undefined };
 }
 
 export const openaiCodexCli: Target = {
@@ -93,27 +176,49 @@ export const openaiCodexCli: Target = {
   async apply(ctx) {
     return { notes: [...applyCodexCore(ctx), 'Выполни codex в папке проекта.'] };
   },
-  isConfigured: () => Boolean(readToml<CodexConfig>(codexConfigPath())?.model_providers?.purpleschool),
+  inspect: inspectCodex,
+  isConfigured: () => inspectCodex().configured,
   async remove(ctx) {
-    const configPath = codexConfigPath();
-    const config = readToml<CodexConfig>(configPath);
-    // До 0.8.1 ключ Codex лежал в OPENAI_API_KEY — убираем и его, если переменной не пользуются
-    // OpenAI-варианты OpenCode, Qwen Code, Pi или Neovim.
+    const notes: string[] = [];
+    const { files, errors } = configFiles();
+    let legacyEnvKey = false;
+    const tokens = new Set<string>();
+    for (const file of files) {
+      try {
+        const config = readConfig(file);
+        if (!config || !hasProxy(config)) continue;
+        const provider = config.model_providers?.purpleschool;
+        if (provider && typeof provider === 'object') {
+          const token = 'experimental_bearer_token' in provider ? provider.experimental_bearer_token : undefined;
+          if (typeof token === 'string' && token) tokens.add(token);
+          else if ('env_key' in provider && provider.env_key === 'OPENAI_API_KEY') legacyEnvKey = true;
+        }
+        disconnect(file, config, notes);
+      } catch (error) {
+        errors.push(error instanceof Error ? error.message : `Не удалось обработать ${file}.`);
+      }
+    }
+    if (errors.length) {
+      throw new Error(
+        ['Не удалось полностью отключить Codex.', ...errors, ...notes, 'OPENAI_API_KEY сохранён до исправления ошибок конфигурации.'].join(
+          ' ',
+        ),
+      );
+    }
+    // До 0.8.1 ключ Codex лежал в OPENAI_API_KEY.
     if (!(await keyStillUsed(ctx))) {
-      if (ctx.platform === 'win32') removeWindowsUserEnvVars(['OPENAI_API_KEY']);
-      else removeShellEnvVars(['OPENAI_API_KEY']);
+      if (ctx.platform === 'win32') {
+        try {
+          if (tokens.size) removeWindowsUserEnvVars(['OPENAI_API_KEY'], tokens);
+          else if (legacyEnvKey && hasWindowsUserEnvVar('OPENAI_API_KEY'))
+            notes.push(
+              'В переменных окружения Windows осталась переменная OPENAI_API_KEY. Установщик сохранил её, чтобы не затронуть ваш личный ключ. Если она использовалась только для PurpleSchool, удалите её вручную.',
+            );
+        } catch {
+          notes.push('Не удалось проверить или удалить OPENAI_API_KEY в реестре Windows. Проверьте права доступа.');
+        }
+      } else notes.push(...removeFromAllShellRcs(['OPENAI_API_KEY']));
     }
-    removeTomlField(configPath, ['model_providers', 'purpleschool']);
-    codexMcp.remove(configPath);
-    if (config?.model_provider === 'purpleschool') {
-      removeTomlField(configPath, ['model_provider']);
-      removeTomlField(configPath, ['model']);
-    }
-    for (const [name, profile] of Object.entries(config?.profiles ?? {})) {
-      if (profile.model_provider !== 'purpleschool') continue;
-      removeTomlField(configPath, ['profiles', name, 'model_provider']);
-      removeTomlField(configPath, ['profiles', name, 'model']);
-    }
-    return { notes: ['Общие настройки PurpleSchool и MCP удалены из Codex CLI и расширений. Сам CLI и расширения не удалялись.'] };
+    return { notes };
   },
 };

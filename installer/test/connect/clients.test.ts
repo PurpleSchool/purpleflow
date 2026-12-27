@@ -39,6 +39,7 @@ function sandbox() {
     SUDO_USER: '',
     TSX_TSCONFIG_PATH: path.join(process.cwd(), 'tsconfig.node.json'),
   };
+  delete env.ZDOTDIR;
   delete env.CLAUDE_CONFIG_DIR;
   delete env.ANTHROPIC_AUTH_TOKEN;
   delete env.CLAUDE_CODE_USE_BEDROCK;
@@ -1032,19 +1033,23 @@ for (const scenario of ['active Code', 'invalid metadata', 'another product', 'b
   });
 }
 
+function scanClients(s: ReturnType<typeof sandbox>) {
+  const result = spawnSync(process.execPath, ['--import', 'tsx', 'test/connect/fixtures/run.mts', 'scan'], {
+    cwd: root,
+    env: s.env,
+    encoding: 'utf8',
+    timeout: 30000,
+  });
+  assert.equal(result.status, 0, result.stderr);
+  return JSON.parse(result.stdout.trim()) as { id: string; configured: boolean; scanError?: string }[];
+}
+
 test('connect: scan always lists terminal agents and reports what is already connected', () => {
   const s = sandbox();
   try {
     s.env.TEST_BASE_URL = ANTHROPIC_BASE_URL;
     assert.equal(invoke(s, 'anthropic', 'pi-cli').status, 0);
-    const result = spawnSync(process.execPath, ['--import', 'tsx', 'test/connect/fixtures/run.mts', 'scan'], {
-      cwd: root,
-      env: s.env,
-      encoding: 'utf8',
-      timeout: 30000,
-    });
-    assert.equal(result.status, 0, result.stderr);
-    const list = JSON.parse(result.stdout.trim()) as { id: string; configured: boolean }[];
+    const list = scanClients(s);
     // Редакторы ищутся и в стандартных папках (/Applications), поэтому на машине разработчика в списке могут быть и они.
     const always = [
       'claude-code-cli',
@@ -1254,6 +1259,452 @@ test('MCP PurpleSchool: чужой сервер с тем же именем не
     write(s.dir, '.config/opencode/opencode.json', { ...read(s.dir, '.config/opencode/opencode.json'), mcp: { purpleschool: foreign } });
     assert.equal(invoke(s, 'anthropic', 'opencode', 'remove').status, 0);
     assert.deepEqual(read(s.dir, '.config/opencode/opencode.json').mcp.purpleschool, foreign);
+  } finally {
+    fs.rmSync(s.dir, { recursive: true, force: true });
+  }
+});
+
+const codexId = 'openai-codex-cli';
+const provider = 'model_provider = "purpleschool"\n';
+const legacy = '# >>> purpleschool ai-for-code >>>\nexport OPENAI_API_KEY="old"\n# <<< purpleschool ai-for-code <<<\n';
+function disconnectCodex(s: ReturnType<typeof sandbox>) {
+  return byId(connect(s, { disable: [codexId], key: '' }).results, codexId);
+}
+
+test('Claude Code сообщает об ошибке отключения при доступе к rc только для чтения', unix, () => {
+  const s = sandbox();
+  const file = path.join(s.dir, rcFile());
+  const id = 'claude-code-cli';
+  try {
+    const original = legacy.replace('export OPENAI_API_KEY', `export ANTHROPIC_BASE_URL="${ANTHROPIC_BASE_URL}"\nexport ANTHROPIC_API_KEY`);
+    write(s.dir, rcFile(), original);
+    fs.chmodSync(file, 0o444);
+    const result = byId(connect(s, { disable: [id], key: '' }).results, id);
+    assert.equal(result.ok, false);
+    assert.ok(result.error?.includes(file));
+    assert.match(result.error!, /права доступа/);
+    assert.equal(fs.readFileSync(file, 'utf8'), original);
+  } finally {
+    fs.rmSync(s.dir, { recursive: true, force: true });
+  }
+});
+
+test('Codex сохраняет комментарий с маркером и пользовательские настройки перед блоком', unix, () => {
+  const s = sandbox();
+  try {
+    const prefix = '# Старый маркер: # >>> purpleschool ai-for-code >>>\r\nexport MY_CUSTOM_SETTING="keep"\r\n';
+    write(s.dir, '.profile', prefix + legacy.replaceAll('\n', '\r\n'));
+    assert.equal(disconnectCodex(s).ok, true);
+    assert.equal(fs.readFileSync(path.join(s.dir, '.profile'), 'utf8'), prefix);
+  } finally {
+    fs.rmSync(s.dir, { recursive: true, force: true });
+  }
+});
+
+test('Codex предупреждает о вложенном маркере и сохраняет rc без изменений', unix, () => {
+  const s = sandbox();
+  try {
+    const original = '# >>> purpleschool ai-for-code >>>\n' + legacy;
+    write(s.dir, '.profile', original);
+    const result = disconnectCodex(s);
+    assert.equal(result.ok, true);
+    assert.match(result.notes!.join(' '), /границы блока.*\.profile/);
+    assert.equal(fs.readFileSync(path.join(s.dir, '.profile'), 'utf8'), original);
+  } finally {
+    fs.rmSync(s.dir, { recursive: true, force: true });
+  }
+});
+
+test('Пустой CODEX_HOME использует ~/.codex и не меняет файлы рабочего каталога', unix, () => {
+  const s = sandbox();
+  try {
+    s.env.CODEX_HOME = '';
+    s.env.TEST_CONNECT_CWD = path.join(s.dir, 'cwd');
+    write(s.dir, '.codex/config.toml', provider);
+    for (const file of ['config.toml', 'work.config.toml']) write(s.env.TEST_CONNECT_CWD, file, provider);
+    assert.equal(disconnectCodex(s).ok, true);
+    assert.doesNotMatch(fs.readFileSync(path.join(s.dir, '.codex/config.toml'), 'utf8'), /purpleschool/);
+    for (const file of ['config.toml', 'work.config.toml'])
+      assert.equal(fs.readFileSync(path.join(s.env.TEST_CONNECT_CWD, file), 'utf8'), provider);
+  } finally {
+    fs.rmSync(s.dir, { recursive: true, force: true });
+  }
+});
+
+for (const [name, file, content] of [
+  ['только model_provider', 'config.toml', provider],
+  ['старый профиль', 'config.toml', '[profiles.work]\n' + provider + 'sandbox_mode = "read-only"\n'],
+  ['отдельный профиль', 'work.config.toml', provider + '[model_providers.purpleschool]\nexperimental_bearer_token = "secret"\n'],
+] as const) {
+  test(`Codex — ${name}`, unix, () => {
+    const s = sandbox();
+    try {
+      s.env.CODEX_HOME = path.join(s.dir, 'custom');
+      const target = path.join(s.env.CODEX_HOME, file);
+      write(s.env.CODEX_HOME, file, 'other = true\n' + content);
+      assert.equal(scanClients(s).find((c) => c.id === codexId)?.configured, true);
+      assert.equal(disconnectCodex(s).ok, true);
+      const text = fs.readFileSync(target, 'utf8');
+      assert.doesNotMatch(text, /purpleschool|secret/);
+      assert.equal(TOML.parse(text).other, true);
+      if (content.includes('profiles')) assert.match(text, /read-only/);
+      assert.equal(scanClients(s).find((c) => c.id === codexId)?.configured, false);
+    } finally {
+      fs.rmSync(s.dir, { recursive: true, force: true });
+    }
+  });
+}
+
+for (const problem of ['каталог', 'битая ссылка', 'только чтение', 'нет чтения', 'нет доступа к резервным копиям']) {
+  test(`Codex отключается с предупреждением — ${problem}`, unix, () => {
+    const s = sandbox();
+    const backup = problem.startsWith('нет доступа');
+    const file = path.join(s.dir, backup ? '.purpleschool-ai-backups' : '.bashrc');
+    try {
+      assert.equal(invoke(s, 'openai', codexId).status, 0);
+      if (backup) {
+        fs.rmSync(file, { recursive: true, force: true });
+        fs.writeFileSync(file, 'blocked');
+      } else if (problem === 'каталог') fs.mkdirSync(file, { recursive: true });
+      else if (problem === 'битая ссылка') fs.symlinkSync('missing', file);
+      else write(s.dir, '.bashrc', legacy);
+      if (problem === 'только чтение') fs.chmodSync(file, 0o444);
+      if (problem === 'нет чтения') fs.chmodSync(file, 0);
+      const result = disconnectCodex(s);
+      assert.equal(result.ok, true, result.error);
+      assert.doesNotMatch(fs.readFileSync(path.join(s.dir, '.codex/config.toml'), 'utf8'), /purpleschool|test-only-key/i);
+      assert.match(result.notes!.join(' '), backup ? /резервная копия/i : /\.bashrc/);
+    } finally {
+      if (fs.existsSync(file)) fs.chmodSync(file, 0o700);
+      fs.rmSync(s.dir, { recursive: true, force: true });
+    }
+  });
+}
+
+for (const shell of ['bash', 'zsh'])
+  test(`Codex очищает все rc при SHELL=/bin/${shell}`, unix, () => {
+    const s = sandbox();
+    try {
+      s.env.SHELL = '/bin/' + shell;
+      const files = ['.bashrc', '.bash_profile', '.profile', '.zshrc', '.config/fish/config.fish'];
+      for (const file of files)
+        write(
+          s.dir,
+          file,
+          '# keep\n' + (file.endsWith('fish') ? legacy.replace('export OPENAI_API_KEY=', 'set -gx OPENAI_API_KEY ') : legacy),
+        );
+      assert.equal(disconnectCodex(s).ok, true);
+      for (const file of files) assert.equal(fs.readFileSync(path.join(s.dir, file), 'utf8').trim(), '# keep');
+    } finally {
+      fs.rmSync(s.dir, { recursive: true, force: true });
+    }
+  });
+
+test('Codex сообщает об ошибке TOML без содержимого файла', () => {
+  const s = sandbox();
+  try {
+    write(s.dir, '.codex/config.toml', 'key = "secret');
+    const client = scanClients(s).find((c) => c.id === codexId)!;
+    assert.match(client.scanError!, /config\.toml.*TOML/);
+    assert.doesNotMatch(client.scanError!, /secret/);
+    assert.equal(disconnectCodex(s).ok, false);
+  } finally {
+    fs.rmSync(s.dir, { recursive: true, force: true });
+  }
+});
+
+test('Codex сохраняет остальные строки блока .profile побайтово', unix, () => {
+  const s = sandbox();
+  try {
+    const key = 'export OPENAI_API_KEY="old"\n';
+    const original = legacy.replace(key, key + '# комментарий  \r\n\r\nexport EXTRA=keep\r\n');
+    write(s.dir, '.profile', original);
+    assert.equal(disconnectCodex(s).ok, true);
+    assert.equal(fs.readFileSync(path.join(s.dir, '.profile'), 'utf8'), original.replace(key, ''));
+  } finally {
+    fs.rmSync(s.dir, { recursive: true, force: true });
+  }
+});
+
+test('Codex обрабатывает config.toml при запрете перечисления профилей', { skip: unix.skip || process.getuid?.() === 0 }, () => {
+  const s = sandbox();
+  const dir = path.join(s.dir, '.codex');
+  try {
+    write(s.dir, '.codex/config.toml', provider);
+    fs.chmodSync(dir, 0o300);
+    const client = scanClients(s).find((c) => c.id === codexId)!;
+    assert.equal(client.configured, true);
+    assert.match(client.scanError!, /перечислить профили/);
+    const result = disconnectCodex(s);
+    assert.equal(result.ok, false);
+    assert.match(result.error!, /перечислить профили/);
+    assert.doesNotMatch(fs.readFileSync(path.join(dir, 'config.toml'), 'utf8'), /purpleschool/);
+  } finally {
+    fs.chmodSync(dir, 0o755);
+    fs.rmSync(s.dir, { recursive: true, force: true });
+  }
+});
+
+test('Codex сохраняет легаси-ключ в .profile при запрете записи config.toml', unix, () => {
+  const s = sandbox();
+  const file = path.join(s.dir, '.codex/config.toml');
+  try {
+    const original = provider + '[model_providers.purpleschool]\nenv_key = "OPENAI_API_KEY"\n';
+    write(s.dir, '.codex/config.toml', original);
+    write(s.dir, '.profile', legacy);
+    fs.chmodSync(file, 0o444);
+    const result = disconnectCodex(s);
+    assert.equal(result.ok, false);
+    assert.match(result.error!, /config\.toml.*права/);
+    assert.match(result.error!, /OPENAI_API_KEY сохранён/);
+    assert.equal(fs.readFileSync(file, 'utf8'), original);
+    assert.equal(fs.readFileSync(path.join(s.dir, '.profile'), 'utf8'), legacy);
+    assert.equal(scanClients(s).find((c) => c.id === codexId)?.configured, true);
+  } finally {
+    fs.chmodSync(file, 0o600);
+    fs.rmSync(s.dir, { recursive: true, force: true });
+  }
+});
+
+test('Codex сохраняет чужого провайдера и одноимённый MCP, создаёт резервную копию', unix, () => {
+  const s = sandbox();
+  try {
+    const original =
+      'model_provider = "other"\nmodel = "mine"\n[model_providers.purpleschool]\n[mcp_servers.purpleschool]\nurl = "https://other.invalid"\n';
+    write(s.dir, '.codex/config.toml', original);
+    write(s.dir, '.codex/work.config.toml', provider);
+    assert.equal(disconnectCodex(s).ok, true);
+    const text = fs.readFileSync(path.join(s.dir, '.codex/config.toml'), 'utf8');
+    assert.match(text, /other\.invalid/);
+    assert.equal(TOML.parse(text).model_provider, 'other');
+    assert.equal(TOML.parse(text).model, 'mine');
+    assert.doesNotMatch(text, /model_providers\.purpleschool/);
+    assert.doesNotMatch(fs.readFileSync(path.join(s.dir, '.codex/work.config.toml'), 'utf8'), /purpleschool/);
+    const backups = path.join(s.dir, '.purpleschool-ai-backups');
+    assert.equal(
+      fs.readFileSync(
+        path.join(
+          backups,
+          fs.readdirSync(backups).find((name) => name.startsWith('config.toml.'))!,
+        ),
+        'utf8',
+      ),
+      original,
+    );
+  } finally {
+    fs.rmSync(s.dir, { recursive: true, force: true });
+  }
+});
+
+test('Codex и OpenCode отключаются вместе и освобождают общий ключ', unix, () => {
+  const s = sandbox();
+  try {
+    assert.equal(invoke(s, 'openai', 'openai-opencode').status, 0);
+    write(s.dir, '.codex/config.toml', provider);
+    const { results } = connect(s, { disable: [codexId, 'openai-opencode'], key: '' });
+    assert.equal(byId(results, codexId).ok, true);
+    assert.equal(byId(results, 'openai-opencode').ok, true);
+    assert.doesNotMatch(fs.readFileSync(path.join(s.dir, rcFile()), 'utf8'), /OPENAI_API_KEY/);
+  } finally {
+    fs.rmSync(s.dir, { recursive: true, force: true });
+  }
+});
+
+test('Codex сохраняет пользовательские модели в основном файле и профилях', unix, () => {
+  const s = sandbox();
+  try {
+    write(s.dir, '.codex/config.toml', provider + 'model = "mine"\n[profiles.work]\n' + provider + 'model = "work"\n');
+    write(s.dir, '.codex/work.config.toml', provider + 'model = "separate"\n');
+    assert.equal(disconnectCodex(s).ok, true);
+    const config = TOML.parse(fs.readFileSync(path.join(s.dir, '.codex/config.toml'), 'utf8'));
+    assert.equal(config.model, 'mine');
+    assert.deepEqual(JSON.parse(JSON.stringify(config.profiles)), { work: { model: 'work' } });
+    assert.equal(config.model_provider, undefined);
+    assert.equal(TOML.parse(fs.readFileSync(path.join(s.dir, '.codex/work.config.toml'), 'utf8')).model, 'separate');
+  } finally {
+    fs.rmSync(s.dir, { recursive: true, force: true });
+  }
+});
+
+test('Codex обнаруживает прокси в профиле при повреждённом основном файле и сохраняет предупреждения', unix, () => {
+  const s = sandbox();
+  try {
+    write(s.dir, '.codex/config.toml', 'key = "secret');
+    write(s.dir, '.codex/work.config.toml', provider);
+    write(s.dir, '.purpleschool-ai-backups', 'blocked');
+    write(s.dir, '.bashrc', legacy);
+    const client = scanClients(s).find((c) => c.id === codexId)!;
+    assert.equal(client.configured, true);
+    assert.match(client.scanError!, /config\.toml/);
+    const result = disconnectCodex(s);
+    assert.equal(result.ok, false);
+    assert.match(result.error!, /config\.toml/);
+    assert.match(result.error!, /резервная копия/i);
+    assert.match(result.error!, /OPENAI_API_KEY сохранён/);
+    assert.equal(fs.readFileSync(path.join(s.dir, '.bashrc'), 'utf8'), legacy);
+    const after = scanClients(s).find((c) => c.id === codexId)!;
+    assert.equal(after.configured, false);
+    assert.match(after.scanError!, /config\.toml/);
+  } finally {
+    fs.rmSync(s.dir, { recursive: true, force: true });
+  }
+});
+
+test('Codex очищает исправные файлы и сообщает обо всех повреждённых профилях', unix, () => {
+  const s = sandbox();
+  try {
+    write(s.dir, '.codex/config.toml', provider);
+    write(s.dir, '.bashrc', legacy);
+    write(s.dir, '.codex/old.config.toml', 'key = "secret');
+    fs.mkdirSync(path.join(s.dir, '.codex/bad.config.toml'));
+    write(s.dir, '.codex/work.config.toml', provider + 'model = "my-custom-model"\n[profiles.dev]\n' + provider + 'model = "custom-dev"\n');
+    const client = scanClients(s).find((c) => c.id === codexId)!;
+    assert.equal(client.configured, true);
+    assert.match(client.scanError!, /old\.config\.toml/);
+    assert.match(client.scanError!, /bad\.config\.toml/);
+    const result = disconnectCodex(s);
+    assert.equal(result.ok, false);
+    assert.equal(fs.readFileSync(path.join(s.dir, '.bashrc'), 'utf8'), legacy);
+    assert.match(result.error!, /OPENAI_API_KEY/);
+    assert.match(result.error!, /old\.config\.toml/);
+    assert.match(result.error!, /bad\.config\.toml/);
+    assert.doesNotMatch(result.error!, /secret/);
+    assert.doesNotMatch(fs.readFileSync(path.join(s.dir, '.codex/config.toml'), 'utf8'), /purpleschool/);
+    const work = fs.readFileSync(path.join(s.dir, '.codex/work.config.toml'), 'utf8');
+    assert.doesNotMatch(work, /model_provider/);
+    assert.equal(TOML.parse(work).model, 'my-custom-model');
+    assert.match(work, /custom-dev/);
+    assert.match(scanClients(s).find((c) => c.id === codexId)!.scanError!, /old\.config\.toml/);
+  } finally {
+    fs.rmSync(s.dir, { recursive: true, force: true });
+  }
+});
+
+test('Codex сохраняет ключ, если после отключения Qwen остался провайдер с завершающим /', unix, () => {
+  const s = sandbox();
+  try {
+    write(s.dir, '.codex/config.toml', provider);
+    write(s.dir, rcFile(), legacy);
+    const entry = { id: 'work', baseUrl: OPENAI_BASE_URL + '/v1/' };
+    write(s.dir, '.qwen/settings.json', { modelProviders: { openai: [entry] } });
+    const { results } = connect(s, { disable: ['openai-qwen-code', codexId], key: '' });
+    for (const id of ['openai-qwen-code', codexId]) assert.equal(byId(results, id).ok, true);
+    assert.deepEqual(read(s.dir, '.qwen/settings.json').modelProviders.openai, [entry]);
+    assert.equal(fs.readFileSync(path.join(s.dir, rcFile()), 'utf8'), legacy);
+  } finally {
+    fs.rmSync(s.dir, { recursive: true, force: true });
+  }
+});
+
+test('removeShellEnvVars и readShellEnvVar пропускают каталог, FIFO, нечитаемый файл и битую ссылку', unix, () => {
+  const s = sandbox();
+  try {
+    const file = path.join(s.dir, rcFile());
+    fs.mkdirSync(file);
+    for (const kind of ['directory', 'fifo', 'unreadable', 'broken']) {
+      if (kind === 'fifo') {
+        fs.rmdirSync(file);
+        assert.equal(spawnSync('mkfifo', [file]).status, 0);
+      }
+      if (kind === 'unreadable') {
+        fs.unlinkSync(file);
+        fs.writeFileSync(file, legacy, { mode: 0 });
+      }
+      if (kind === 'broken') {
+        fs.unlinkSync(file);
+        fs.symlinkSync('missing', file);
+      }
+      const result = spawnSync(
+        process.execPath,
+        [
+          '--import',
+          'tsx',
+          '--input-type=module',
+          '-e',
+          `
+        import shellRc from './src/main/connect/core/shellRc.ts';
+        const { readShellEnvVar, removeShellEnvVars } = shellRc;
+        const result = removeShellEnvVars(['OPENAI_API_KEY']);
+        if (readShellEnvVar('OPENAI_API_KEY') !== undefined || result.removed || !result.warning) process.exit(1);
+      `,
+        ],
+        { cwd: root, env: s.env, timeout: 5000, encoding: 'utf8' },
+      );
+      assert.equal(result.status, 0, result.error?.message ?? result.stderr);
+    }
+  } finally {
+    fs.rmSync(s.dir, { recursive: true, force: true });
+  }
+});
+
+test('Codex сохраняет пустые строки вне блока установщика', unix, () => {
+  const s = sandbox();
+  try {
+    const before = 'first\n\n\nsecond\n\n';
+    const after = '\n\n\nthird\n';
+    write(s.dir, rcFile(), before + legacy + after);
+    write(s.dir, '.codex/config.toml', provider);
+    assert.equal(disconnectCodex(s).ok, true);
+    assert.equal(fs.readFileSync(path.join(s.dir, rcFile()), 'utf8'), before + after);
+  } finally {
+    fs.rmSync(s.dir, { recursive: true, force: true });
+  }
+});
+
+test('Codex в Windows удаляет только свой ключ и предупреждает об отказе reg delete', unix, () => {
+  const s = sandbox();
+  try {
+    s.env.SystemRoot = s.dir;
+    const reg = path.join(s.dir, 'System32/reg.exe');
+    write(
+      s.dir,
+      'System32/reg.exe',
+      `#!/bin/sh
+if [ "$1" = query ]; then
+  echo 'HKEY_CURRENT_USER\\Environment'
+  if [ -n "$VALUE" ]; then echo "    OPENAI_API_KEY    REG_SZ    $VALUE"; fi
+  exit 0
+fi
+echo "$1" >> "$HOME/actions"
+exit "$STATUS"
+`,
+    );
+    fs.chmodSync(reg, 0o755);
+    for (const [value, status, legacyProvider] of [
+      ['personal', '0', true],
+      ['', '0', true],
+      ['foreign', '0'],
+      ['', '0'],
+      ['owned', '1'],
+      ['owned', '0'],
+    ] as const) {
+      write(
+        s.dir,
+        '.codex/config.toml',
+        provider +
+          '[model_providers.purpleschool]\n' +
+          (legacyProvider ? 'env_key = "OPENAI_API_KEY"\n' : 'experimental_bearer_token = "owned"\n'),
+      );
+      write(s.dir, 'actions', '');
+      const result = spawnSync(
+        process.execPath,
+        [
+          '--import',
+          'tsx',
+          '-e',
+          `
+        const {openaiCodexCli} = require('./src/main/connect/services/openaiCodex/targets/openaiCodexCli.ts');
+        openaiCodexCli.remove({platform:'win32',dryRun:false}).then(result=>console.log(JSON.stringify(result.notes)));
+      `,
+        ],
+        { cwd: root, env: { ...s.env, VALUE: value, STATUS: status }, encoding: 'utf8', timeout: 5000 },
+      );
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(fs.readFileSync(path.join(s.dir, 'actions'), 'utf8'), value === 'owned' ? 'delete\n' : '');
+      assert.equal(result.stdout.includes('OPENAI_API_KEY'), status === '1' || value === 'personal');
+      if (value === 'personal') assert.match(result.stdout, /удалите её вручную/);
+      assert.doesNotMatch(fs.readFileSync(path.join(s.dir, '.codex/config.toml'), 'utf8'), /purpleschool/);
+    }
   } finally {
     fs.rmSync(s.dir, { recursive: true, force: true });
   }
