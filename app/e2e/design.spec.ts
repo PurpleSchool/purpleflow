@@ -185,6 +185,12 @@ test('дизайн: «Создать → Дизайн», макет из про�
     await page.keyboard.press(`${mod}+v`);
     await expect(input).toHaveValue('⌖Прямоугольник «Кнопка» ');
     await expect(page.locator('.design-compose .compose-chip.is-pick')).toHaveText('⌖Прямоугольник «Кнопка»');
+    // Русская раскладка на Windows и Linux: Ctrl+C приходит с key «с» (кириллица) — блок всё равно в буфере (#96).
+    await l.app.evaluate(({ clipboard }) => clipboard.writeText('пусто'));
+    await page.evaluate(() =>
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'с', code: 'KeyC', ctrlKey: true, bubbles: true, cancelable: true })),
+    );
+    await expect.poll(() => l.app.evaluate(({ clipboard }) => clipboard.readText())).toContain('purpleflowRef');
     await input.pressSequentially('Что на макете?');
     await input.press('Enter');
     await expect.poll(() => box.calls().some((c) => c.prompt.includes('адрес узла `btn01`'))).toBe(true);
@@ -1166,6 +1172,10 @@ test('вёрстка по макету: в новом чате с проекто
     await expect(pane).toContainText('Выделено блоков: 2');
     await pane.getByRole('button', { name: 'В чат' }).click();
     await expect(page.locator('.chat-compose textarea')).toHaveValue(/^⌖Текст «Заголовок» ⌖Прямоугольник «Кнопка» $/);
+    // Ctrl+C в русской раскладке (key — кириллица) — и в этой панели (#96).
+    await l.app.evaluate(({ clipboard }) => clipboard.writeText('пусто'));
+    await canvas.dispatchEvent('keydown', { key: 'с', code: 'KeyC', ctrlKey: true });
+    await expect.poll(() => l.app.evaluate(({ clipboard }) => clipboard.readText())).toContain('purpleflowRefs');
     // Зум в углу холста: «+», ползунок и процент (клик — 100 %) двигают камеру и показывают масштаб.
     const zoom = pane.getByRole('group', { name: 'Масштаб' });
     const camZoom = async () => (JSON.parse((await canvas.getAttribute('data-cam'))!) as { zoom: number }).zoom;

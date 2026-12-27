@@ -97,6 +97,16 @@ export const withShortcut = (title: string, id: ShortcutId, mac: boolean) => `${
 
 type KeyLike = Pick<KeyboardEvent, 'code' | 'key' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey' | 'repeat'>;
 
+/**
+ * Клавиша сочетания в нижнем регистре. В русской раскладке на Windows и Linux Ctrl+C приходит с key «с» (кириллица) —
+ * берём букву с физической клавиши. Латиницу не трогаем: в AZERTY и Dvorak буквы стоят на других местах.
+ */
+export function comboKey(e: Pick<KeyboardEvent, 'code' | 'key'>): string {
+  const key = e.key.toLowerCase();
+  if (/^[a-z]$/.test(key)) return key;
+  return /^Key([A-Z])$/.exec(e.code)?.[1].toLowerCase() ?? key;
+}
+
 /** Какое действие нажато; null — не наше. ⌘ и Ctrl принимаются оба, как и раньше (⌘B / Ctrl+B). */
 export function matchShortcut(e: KeyLike): ShortcutId | null {
   if (e.altKey || e.repeat) return null;

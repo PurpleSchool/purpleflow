@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  comboKey,
   comboLabel,
   contextProject,
   matchesQuery,
@@ -44,6 +45,16 @@ test('matchShortcut: по физической клавише — работае
   assert.equal(matchShortcut(key('KeyK', { mod: true, repeat: true })), null);
   assert.equal(matchShortcut(key('KeyC', { mod: true })), null);
   assert.equal(matchShortcut(key('KeyD', { mod: true })), null);
+});
+
+test('comboKey: кириллица — по физической клавише, латиница — как набрана', () => {
+  assert.equal(comboKey(key('KeyC', { ctrl: true })), 'c');
+  assert.equal(comboKey(key('KeyC', { ctrl: true, key: 'с' })), 'c');
+  assert.equal(comboKey(key('KeyZ', { ctrl: true, shift: true, key: 'Я' })), 'z');
+  // Dvorak: «c» стоит на месте KeyI.
+  assert.equal(comboKey(key('KeyI', { ctrl: true, key: 'c' })), 'c');
+  assert.equal(comboKey(key('Equal', { ctrl: true, key: '=' })), '=');
+  assert.equal(comboKey(key('Escape', { key: 'Escape' })), 'escape');
 });
 
 test('у каждого действия свои сочетания — без пересечений', () => {

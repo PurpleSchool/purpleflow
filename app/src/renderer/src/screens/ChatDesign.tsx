@@ -11,6 +11,7 @@ import { buildDoc, nodeAt, pathOf, sortByDoc } from '../lib/designDoc';
 import { closeLibs, importsOf, openLibs, type Lib } from '../lib/designLibs';
 import { blockRef } from '../lib/designRef';
 import { DesignResources } from '../lib/designResources';
+import { comboKey } from '../lib/shortcuts';
 import { DesignCanvas, type DesignCanvasApi } from '../components/DesignCanvas';
 import { Button } from '../components/ui';
 import { Select } from '../components/Dropdown';
@@ -280,7 +281,7 @@ function MockupView({
       className="chat-design"
       tabIndex={-1}
       onKeyDown={(e) => {
-        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'c' && ref) {
+        if ((e.metaKey || e.ctrlKey) && comboKey(e) === 'c' && ref) {
           e.preventDefault();
           void copy();
         }

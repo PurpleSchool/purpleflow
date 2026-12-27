@@ -70,6 +70,7 @@ import { blockRef } from '../lib/designRef';
 import type { BindApi } from './DesignBind';
 import { detachLibrary, extractToLibrary, freeName, textStyles, tokensOf, typeForProp } from '../lib/designTokens';
 import { closeLibs, importsOf, LIB_ALIAS, LIB_FILE, libPath, openLibs, relImport, type Lib } from '../lib/designLibs';
+import { comboKey } from '../lib/shortcuts';
 import { usePaneWidth } from '../lib/usePaneWidth';
 import { BillingCard } from '../components/BillingCta';
 
@@ -803,7 +804,7 @@ function DesignEditor({ chatId }: { chatId: string }) {
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
       const mod = e.metaKey || e.ctrlKey;
-      const key = e.key.toLowerCase();
+      const key = comboKey(e);
       if (mod && key === 'z') {
         e.preventDefault();
         if (e.shiftKey) await redoLast();
@@ -969,7 +970,7 @@ function DesignEditor({ chatId }: { chatId: string }) {
   useEffect(() => {
     // ⌘S — и из полей инспектора: браузерное «сохранить страницу» здесь не нужно.
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 's') {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && comboKey(e) === 's') {
         e.preventDefault();
         (document.activeElement as HTMLElement | null)?.blur?.();
         saveRef.current();

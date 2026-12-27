@@ -53,6 +53,7 @@ import {
 } from '../../../shared/canvas';
 import { bridge } from '../lib/api';
 import { PATH_DRAG } from '../lib/mentions';
+import { comboKey } from '../lib/shortcuts';
 import { ProtoFrame, protoViewport } from './CanvasProto';
 import { KIND_NAMES, isTask, nodeName, type StaleInfo } from '../lib/canvasRefs';
 import { Markdown } from './Markdown';
@@ -492,7 +493,7 @@ export function CanvasBoard(p: CanvasBoardProps) {
   const onKey = (e: React.KeyboardEvent) => {
     if ((e.target as HTMLElement).closest('textarea, input, .canvas-doc')) return;
     const mod = e.metaKey || e.ctrlKey;
-    const key = e.key.toLowerCase();
+    const key = comboKey(e);
     if (e.key === ' ') {
       e.preventDefault();
       if (!space) setSpace(true);
