@@ -15,6 +15,7 @@ import {
   shell,
   utilityProcess,
   webContents,
+  type BaseWindow,
   type IpcMainInvokeEvent,
   type MenuItemConstructorOptions,
   type UtilityProcess,
@@ -30,7 +31,7 @@ import { proxyModels } from './models';
 import { cancelDownload, dictationStatus, downloadModel, fakeMicFromEnv, micAccess, removeModel, transcribe } from './dictation';
 import { isSamePage, isWebUrl } from '../shared/urls';
 import type { UpdateState } from '../shared/update';
-import { errorReportingActive, initErrorReporting } from './error-reporting';
+import { errorReportingActive, initErrorReporting, reportWindowGone } from './error-reporting';
 import { chatWebBridge, registerChatTab, startChatWeb } from './chatweb';
 import { checkShotsDir, designBridge, persistDrafts, registerDesignIpc, startDesignMcp } from './design';
 import { flushCanvases, registerCanvasIpc } from './canvas';
@@ -321,6 +322,34 @@ function applyMaterial(w: BrowserWindow, m: Material) {
   w.webContents.send('app:material', m);
 }
 
+/**
+ * ⌘W и ⌘R. Стандартные роли меню закрывали и перезагружали бы всё окно (терялось набранное, открытые вкладки) —
+ * наше окно само решает, какую вкладку закрыть или обновить (см. windowKeys в renderer).
+ */
+function windowKey(key: 'close' | 'reload', focused?: BaseWindow) {
+  if (focused && focused !== win) {
+    if (key === 'close') focused.close();
+    return;
+  }
+  // Отдельное окно DevTools — не BrowserWindow: закрываем его, а не вкладку в нашем окне.
+  if (!focused && webContents.getFocusedWebContents()?.getURL().startsWith('devtools://')) {
+    if (key === 'close' && process.platform === 'darwin') Menu.sendActionToFirstResponder('performClose:');
+    return;
+  }
+  win?.webContents.send('win:key', key);
+}
+
+/** Прячем, а не закрываем: из дока окно вернётся таким же. На Windows и Linux дока нет — сворачиваем. */
+function hideWindow() {
+  const w = win;
+  if (!w) return;
+  if (process.platform !== 'darwin') return w.minimize();
+  if (!w.isFullScreen()) return w.hide();
+  // Спрятанное полноэкранное окно оставило бы пустой чёрный экран.
+  w.once('leave-full-screen', () => w.hide());
+  w.setFullScreen(false);
+}
+
 /** Стандартное меню Electron плюс «Проверить обновления». На Windows и Linux у окна нет полосы меню: там кнопка есть в настройках. */
 function setupMenu() {
   const check: MenuItemConstructorOptions = {
@@ -331,7 +360,39 @@ function setupMenu() {
       checkForUpdates();
     },
   };
-  const shared: MenuItemConstructorOptions[] = [{ role: 'fileMenu' }, { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' }];
+  const mac = process.platform === 'darwin';
+  const close: MenuItemConstructorOptions = {
+    id: 'close-tab',
+    label: 'Закрыть вкладку',
+    accelerator: 'CmdOrCtrl+W',
+    click: (_item, focused) => windowKey('close', focused),
+  };
+  const shared: MenuItemConstructorOptions[] = [
+    { role: 'fileMenu', submenu: mac ? [close] : [close, { type: 'separator' }, { role: 'quit' }] },
+    { role: 'editMenu' },
+    {
+      role: 'viewMenu',
+      submenu: [
+        {
+          id: 'reload-page',
+          label: 'Обновить страницу',
+          accelerator: 'CmdOrCtrl+R',
+          click: (_item, focused) => windowKey('reload', focused),
+        },
+        // Всё окно целиком (⌘⇧R) — только при разработке.
+        ...(app.isPackaged ? [] : [{ role: 'forceReload' } satisfies MenuItemConstructorOptions]),
+        { role: 'toggleDevTools' },
+        { type: 'separator' },
+        { role: 'resetZoom' },
+        { role: 'zoomIn' },
+        { role: 'zoomOut' },
+        { type: 'separator' },
+        { role: 'togglefullscreen' },
+      ],
+    },
+    // В стандартном windowMenu на Windows и Linux есть своё «Закрыть» с Ctrl+W.
+    mac ? { role: 'windowMenu' } : { role: 'windowMenu', submenu: [{ role: 'minimize' }, { role: 'zoom' }] },
+  ];
   Menu.setApplicationMenu(
     Menu.buildFromTemplate(
       process.platform === 'darwin'
@@ -399,7 +460,9 @@ function createWindow() {
   let lastRevive = 0;
   webContents.on('render-process-gone', (_e, d) => {
     console.error('[window] процесс окна завершился:', d.reason, d.exitCode);
-    if (d.reason === 'clean-exit' || quitting || Date.now() - lastRevive < 10_000) return;
+    if (d.reason === 'clean-exit' || quitting) return;
+    reportWindowGone(d);
+    if (Date.now() - lastRevive < 10_000) return;
     lastRevive = Date.now();
     if (!win?.isDestroyed()) webContents.reload();
   });
@@ -460,6 +523,7 @@ ipcMain.on('usage:cta', (e, action: unknown, place: unknown, reason: unknown) =>
   if (e.sender === win?.webContents) recordCta(action, place, reason);
 });
 handle('settings:get', () => publicSettings());
+handle('win:hide', () => hideWindow());
 ipcMain.on('app:error-reports:get', (e) => {
   e.returnValue = errorReportingActive();
 });
@@ -991,6 +1055,8 @@ app.whenReady().then(async () => {
   startUsageEvents();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    // Спрятали по ⌘W — клик по доку возвращает то же окно.
+    else if (win && !win.isVisible()) focusWindow();
   });
 });
 

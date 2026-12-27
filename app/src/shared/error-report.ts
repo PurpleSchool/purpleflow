@@ -71,3 +71,13 @@ export function scrubEvent<T extends ScrubbableEvent>(event: T, home: string): T
   }
   return event;
 }
+
+/** Отчёт о смерти процесса окна: причины (oom, crashed, killed…) — отдельными записями, а не одной на всех. */
+export function windowGoneReport(d: { reason: string; exitCode: number }, uptimeSec: number) {
+  return {
+    message: `Процесс окна завершился: ${d.reason}`,
+    level: 'fatal' as const,
+    fingerprint: ['render-process-gone', d.reason],
+    tags: { 'window.reason': d.reason, 'window.exit_code': String(d.exitCode), 'app.uptime_min': String(Math.round(uptimeSec / 60)) },
+  };
+}

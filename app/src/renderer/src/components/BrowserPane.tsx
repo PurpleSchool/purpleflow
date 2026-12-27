@@ -21,6 +21,7 @@ import { PickEditPopover, PickEditsBar, marksFor, usePickEdits, type PickEdit } 
 import type { PreviewState } from '@purpleflow/core';
 import { Button } from './ui';
 import { onCoreEvent } from '../lib/store';
+import { isOnScreen, useWindowKey } from '../lib/windowKeys';
 import { bridge, cleanErr } from '../lib/api';
 import { normalizeAddress } from '../../../shared/urls';
 
@@ -371,6 +372,19 @@ export function BrowserPane({
     if (active === id) setActive(rest[Math.max(0, tabs.findIndex((t) => t.id === id) - 1)]?.id ?? null);
   };
 
+  // ⌘W в браузере — закрыть его вкладку, ⌘R — обновить страницу.
+  const root = useRef<HTMLDivElement>(null);
+  useWindowKey('close', () => {
+    if (!cur || !isOnScreen(root.current) || !root.current?.contains(document.activeElement)) return false;
+    closeTab(cur.id);
+    return true;
+  });
+  useWindowKey('reload', () => {
+    if (!cur || !isOnScreen(root.current)) return false;
+    h()?.reload();
+    return true;
+  });
+
   const [draft, setDraft] = useState('');
   const addressInput = useRef<HTMLInputElement>(null);
   // Адресная строка показывает адрес выбранной вкладки; пустая новая — фокус в строку.
@@ -503,7 +517,7 @@ export function BrowserPane({
   }
 
   return (
-    <div className="browser">
+    <div className="browser" ref={root}>
       <div className="browser-tabs" role="tablist" aria-label="Вкладки браузера">
         {tabs.map((t) => (
           <div key={t.id} className={`browser-tab ${t.id === cur?.id ? 'is-on' : ''}`} title={t.address || 'Новая вкладка'}>

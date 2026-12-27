@@ -3,12 +3,21 @@
 import { useEffect, useRef } from 'react';
 import { Plus, RotateCw, SquareTerminal, X } from 'lucide-react';
 import { attachTerminal, closeTerminal, fitTerminal, newTerminal, selectTerminal, useChatTerms } from '../lib/terminals';
+import { isOnScreen, useWindowKey } from '../lib/windowKeys';
 import { Button } from './ui';
 
 export function TerminalPane({ chatId, cwd }: { chatId: string; cwd: string | null }) {
   const terms = useChatTerms(chatId);
+  const root = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const cur = terms.tabs.find((t) => t.key === terms.active) ?? terms.tabs[0];
+
+  // ⌘W в терминале — закрыть его вкладку.
+  useWindowKey('close', () => {
+    if (!cur || !isOnScreen(root.current) || !root.current?.contains(document.activeElement)) return false;
+    closeTerminal(chatId, cur.key);
+    return true;
+  });
 
   // Открыли панель, а терминалов нет — сразу первый, как в редакторе.
   useEffect(() => {
@@ -31,7 +40,7 @@ export function TerminalPane({ chatId, cwd }: { chatId: string; cwd: string | nu
 
   if (!cwd) return null;
   return (
-    <div className="browser term-pane">
+    <div className="browser term-pane" ref={root}>
       <div className="browser-tabs" role="tablist" aria-label="Терминалы">
         {terms.tabs.map((t) => {
           const on = t.key === cur?.key;

@@ -58,6 +58,7 @@ import { Button, Empty } from '../components/ui';
 import { bridge, cleanErr } from '../lib/api';
 import { when } from '../lib/format';
 import { paneLabel, type PaneId } from '../lib/shortcuts';
+import { useWindowKey } from '../lib/windowKeys';
 import { onPane } from '../lib/shortcutBus';
 import { onPaneDrop, startPaneDrag, stripIndex, usePaneDrag, wasDragged } from '../lib/paneDrag';
 import { closePane, groupOf, isShown, openPane, type GroupId, type PaneGroups } from '../lib/paneGroups';
@@ -268,6 +269,21 @@ export function ChatSide({
     [],
   );
   const over = drag ? target(drag.x, drag.y) : null;
+
+  // ⌘W: закрыть выбранный инструмент той панели, где фокус; фокус в чате — второй панели, она рядом с ним.
+  useWindowKey(
+    'close',
+    () => {
+      const at = document.activeElement;
+      // Страница браузера живёт в слое окна, а не в панели.
+      const focused = at?.closest('.chatweb-layer') ? groupOf(groups, 'browser') : at?.closest<HTMLElement>('[data-group]')?.dataset.group;
+      const p = (focused === 'main' ? groups.mainActive : null) ?? groups.sideActive ?? groups.mainActive;
+      if (!p) return false;
+      onGroups(closePane(groups, p));
+      return true;
+    },
+    'outer',
+  );
 
   /** Полоса вкладок панели: в первой — «Чат» (не закрывается и не переезжает), за ним — инструменты. */
   const strip = (id: GroupId) => {

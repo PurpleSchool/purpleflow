@@ -22,6 +22,7 @@ import { CANCEL_PICK_SCRIPT, PICK_SCRIPT, markScript, type PickedElement } from 
 import { PickEditPopover, PickEditsBar, marksFor, usePickEdits, type PickEdit } from './PickEdits';
 import { normalizeAddress } from '../../../shared/urls';
 import { SIZES, closeTab, openTab, patchTab, selectTab, setSlot, setTabSize, useChatWeb, viewOf, type WebTab } from '../lib/chatWeb';
+import { isOnScreen, useWindowKey } from '../lib/windowKeys';
 import { bridge } from '../lib/api';
 import { tabLabel, type usePreview } from './BrowserPane';
 import { Button } from './ui';
@@ -73,6 +74,24 @@ export function ChatWebPane({
       /* ещё не готов */
     }
   };
+
+  const reload = () => {
+    if (cur) patchTab(chatId, cur.key, { loading: true, error: null });
+    call((w) => w.reload());
+  };
+  // ⌘W в браузере — закрыть его вкладку, ⌘R — обновить страницу. Сама страница живёт не в панели, а в слое окна.
+  const root = useRef<HTMLDivElement>(null);
+  useWindowKey('close', () => {
+    const at = document.activeElement;
+    if (!cur || !isOnScreen(root.current) || !at || !(root.current?.contains(at) || at === view())) return false;
+    closeTab(chatId, cur.key);
+    return true;
+  });
+  useWindowKey('reload', () => {
+    if (!cur || !isOnScreen(root.current)) return false;
+    reload();
+    return true;
+  });
 
   // Приложение проекта поднялось — открываем его во вкладке (один раз на адрес).
   const opened = useRef<string | null>(null);
@@ -142,7 +161,7 @@ export function ChatWebPane({
 
   const loading = Boolean(cur?.loading);
   return (
-    <div className="browser">
+    <div className="browser" ref={root}>
       <div className="browser-tabs" role="tablist" aria-label="Вкладки браузера">
         {web.tabs.map((t) => {
           const on = t.key === cur?.key;
@@ -202,10 +221,7 @@ export function ChatWebPane({
           icon={<RotateCw size={15} className={loading ? 'spin' : ''} />}
           title="Обновить"
           disabled={!cur}
-          onClick={() => {
-            if (cur) patchTab(chatId, cur.key, { loading: true, error: null });
-            call((w) => w.reload());
-          }}
+          onClick={reload}
         />
         <form
           className="browser-address"

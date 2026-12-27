@@ -11,6 +11,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { StoreProvider } from './lib/store';
 import { ToastProvider } from './components/Toast';
 import { bridge } from './lib/api';
+import './lib/windowKeys';
 
 if (bridge.reportsErrors) initErrorReporting({});
 

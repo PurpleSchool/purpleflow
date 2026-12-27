@@ -1,7 +1,7 @@
 import os from 'node:os';
 import { app } from 'electron';
-import { IPCMode, init } from '@sentry/electron/main';
-import { scrubEvent } from '../shared/error-report';
+import { IPCMode, captureMessage, init } from '@sentry/electron/main';
+import { scrubEvent, windowGoneReport } from '../shared/error-report';
 import { ERROR_REPORTS_DSN, ERROR_REPORTS_FLAG } from './provider';
 import { errorReportsAllowed } from './settings';
 
@@ -39,4 +39,10 @@ export function initErrorReporting() {
     integrations: (defaults) => defaults.filter((i) => KEPT_INTEGRATIONS.has(i.name)),
     beforeSend: (event) => (errorReportsAllowed() ? scrubEvent(event, os.homedir()) : null),
   });
+}
+
+/** Процесс окна умер. Окно перезагрузится само, и без отчёта о падении никто бы не узнал. Выключенные отчёты — ничего не делает. */
+export function reportWindowGone(d: { reason: string; exitCode: number }) {
+  const { message, ...context } = windowGoneReport(d, process.uptime());
+  captureMessage(message, context);
 }

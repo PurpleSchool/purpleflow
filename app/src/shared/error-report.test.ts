@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { scrubEvent, scrubText, type ScrubbableEvent } from './error-report';
+import { scrubEvent, scrubText, type ScrubbableEvent, windowGoneReport } from './error-report';
 
 test('из текста ошибки убираются пути, адреса, почта и ключи', () => {
   assert.equal(scrubText("ENOENT: no such file, open '/Users/anna/work/app/a.ts'"), "ENOENT: no such file, open '<path>'");
@@ -54,4 +54,12 @@ test('из отчёта уходит всё, что описывает поль�
       values: [{ value: 'open <path>', stacktrace: { frames: [{ filename: '~/x.js', abs_path: '~/x.js' }] } }],
     },
   });
+});
+
+test('падение окна: причина и код доходят через очистку, разные причины — разные записи', () => {
+  const oom = windowGoneReport({ reason: 'oom', exitCode: 5 }, 600);
+  const sent = scrubEvent({ ...oom }, '/Users/anna');
+  assert.equal(sent.message, 'Процесс окна завершился: oom');
+  assert.deepEqual(sent.tags, { 'window.reason': 'oom', 'window.exit_code': '5', 'app.uptime_min': '10' });
+  assert.notDeepEqual(oom.fingerprint, windowGoneReport({ reason: 'crashed', exitCode: 5 }, 600).fingerprint);
 });

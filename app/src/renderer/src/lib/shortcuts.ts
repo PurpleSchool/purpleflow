@@ -74,6 +74,8 @@ export const CONTEXT_SHORTCUTS: { keys: (mac: boolean) => string; title: string;
   { keys: (m) => (m ? '⌘S' : 'Ctrl+S'), title: 'Сохранить макет', where: 'Дизайн' },
   { keys: (m) => (m ? '⌘Z  ⌘⇧Z' : 'Ctrl+Z  Ctrl+Shift+Z'), title: 'Отменить и вернуть правку макета', where: 'Дизайн' },
   { keys: (m) => (m ? '⌘C  ⌘V' : 'Ctrl+C  Ctrl+V'), title: 'Скопировать и вставить блоки', where: 'Дизайн' },
+  { keys: (m) => (m ? '⌘W' : 'Ctrl+W'), title: 'Закрыть вкладку, а когда вкладок нет — спрятать окно', where: 'Везде' },
+  { keys: (m) => (m ? '⌘R' : 'Ctrl+R'), title: 'Обновить страницу', where: 'Браузер' },
   { keys: () => 'Esc', title: 'Закрыть окно, меню или снять выделение', where: 'Везде' },
 ];
 

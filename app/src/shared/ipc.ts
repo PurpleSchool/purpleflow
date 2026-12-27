@@ -499,6 +499,10 @@ export interface PurpleFlowBridge {
   /** Звук внимания и переход к прогону по клику на уведомление. */
   onChime(fn: () => void): () => void;
   onGo(fn: (runId: string) => void): () => void;
+  /** ⌘W и ⌘R из меню приложения: что закрыть или обновить, решает окно. */
+  onWindowKey(fn: (key: 'close' | 'reload') => void): () => void;
+  /** ⌘W, а закрывать нечего: спрятать окно (Windows и Linux — свернуть), не теряя его состояния. */
+  hideWindow(): Promise<void>;
   testNotification(): Promise<void>;
   /** Шаг настройки для статистики; с reason — шаг не удался. Неизвестные шаги и причины main отбрасывает. */
   setupStep(step: SetupStep, reason?: SetupFailReason): void;

@@ -194,6 +194,12 @@ const bridge: PurpleFlowBridge = {
     ipcRenderer.on('app:chime', h);
     return () => ipcRenderer.removeListener('app:chime', h);
   },
+  onWindowKey(fn) {
+    const h = (_: unknown, key: 'close' | 'reload') => fn(key);
+    ipcRenderer.on('win:key', h);
+    return () => ipcRenderer.removeListener('win:key', h);
+  },
+  hideWindow: () => ipcRenderer.invoke('win:hide'),
   onGo(fn) {
     const h = (_: unknown, id: string) => fn(id);
     ipcRenderer.on('app:go', h);
