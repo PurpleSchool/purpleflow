@@ -3,13 +3,33 @@ import { test } from 'node:test';
 import { portEnv } from './net.js';
 import { errorCount, failedTestNames, parseReview } from './parse.js';
 import { lineStats } from './reviewdiff.js';
-import { compareWithBase, startNextPhase } from './stages/checks.js';
+import { compareWithBase, runCheck, startNextPhase } from './stages/checks.js';
 import type { Kernel } from './kernel.js';
 import type { RunFile, TestResult } from './types.js';
 
 test('errorCount: ESLint, суммирует несколько пакетов монорепо', () => {
   const out = 'apps/web ...\n✖ 3 problems (2 errors, 1 warning)\n\napps/api ...\n\x1b[31m✖ 191 problems (191 errors, 0 warnings)\x1b[39m';
   assert.equal(errorCount(out), 193);
+});
+
+test('runCheck: вывод упавшей команды не подменяется ложным spawnError', async () => {
+  const k = {
+    log: () => {},
+    checkStop: () => {},
+    shell: async () => ({
+      code: 1,
+      signal: null,
+      stdout: 'Tests: 1 failed',
+      stderr: '',
+      timedOut: false,
+      killed: false,
+      durationMs: 1,
+      spawnError: 'spawn npm test ENOENT',
+    }),
+  } as unknown as Kernel;
+  const check = await runCheck(k, {} as RunFile, 'test', 'npm test', 1);
+  assert.equal(check.output, 'Tests: 1 failed');
+  assert.equal(check.passed, false);
 });
 
 test('errorCount: tsc, Jest, node:test, pytest, mocha', () => {

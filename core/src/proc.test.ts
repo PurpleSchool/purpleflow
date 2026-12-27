@@ -1,7 +1,28 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { killGroup, killPid, liveCount, parseEtime, run, setPidTracker } from './proc.js';
+
+test('shell: код 1 возвращает вывод команды, а не ложный ENOENT', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pf-shell-exit-'));
+  const script = path.join(dir, 'fail.js');
+  fs.writeFileSync(script, "process.stdout.write('tests failed'); process.exit(1);\n");
+  try {
+    const r = await run(`"${process.execPath}" "${script}"`, [], {
+      cwd: process.cwd(),
+      env: process.env,
+      shell: true,
+    });
+    assert.equal(r.code, 1);
+    assert.equal(r.spawnError, undefined);
+    assert.match(r.stdout, /tests failed/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 test('killGroup убивает всё дерево процессов', { skip: process.platform === 'win32' }, async () => {
   // Шелл с вложенным долгоживущим процессом.

@@ -1,5 +1,5 @@
 import spawn from 'cross-spawn';
-import type { ChildProcess } from 'node:child_process';
+import { spawn as nodeSpawn, type ChildProcess } from 'node:child_process';
 import type { Writable } from 'node:stream';
 import treeKill from 'tree-kill';
 import { FailureError } from './failure.js';
@@ -186,8 +186,12 @@ export function run(cmd: string, args: string[], opts: RunOptions): Promise<RunR
           detached: true,
           stdio: ['pipe', 'pipe', 'pipe', 'pipe'],
         });
+      } else if (opts.shell) {
+        // cross-spawn принимает код выхода 1 за ENOENT, когда не разобрал файл, а при shell: true он его не разбирает.
+        // Поэтому шелл запускаем напрямую: вывод упавшей команды должен дойти до проверки.
+        child = nodeSpawn(cmd, { ...spawnOptions, shell: true });
       } else {
-        child = opts.shell ? spawn(cmd, { ...spawnOptions, shell: true }) : spawn(cmd, args, spawnOptions);
+        child = spawn(cmd, args, spawnOptions);
       }
     } catch (e) {
       resolve({
