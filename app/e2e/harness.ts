@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
+import { _electron as electron, expect, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 
 // Playwright собирает тесты в CommonJS: пакет app не объявлен как модуль, import.meta здесь недоступен.
 const HERE = __dirname;
@@ -126,6 +126,24 @@ export async function launch(box: Sandbox, env: Record<string, string> = {}, app
   page.on('pageerror', (e) => errors.push(e.message));
   await page.waitForLoadState('domcontentloaded');
   return { app, page, errors };
+}
+
+/**
+ * «Указать элемент»: клик по странице в точке x, y от её угла, когда скрипт выбора уже подключён (подсказка появляется
+ * раньше). Мышь — прямо в страницу: слой webview обрезан скруглёнными углами, и на Linux мгновенный клик мышью окна
+ * (page.mouse) достаётся окну, а не странице. Клик в темпе человека доходит.
+ */
+export async function pickInPage(view: Locator, x: number, y: number) {
+  await expect.poll(() => view.evaluate((w: Electron.WebviewTag) => w.executeJavaScript('Boolean(window.__pfPick)'))).toBe(true);
+  await view.evaluate(
+    async (w: Electron.WebviewTag, p) => {
+      w.sendInputEvent({ type: 'mouseMove', ...p });
+      await new Promise((r) => setTimeout(r, 50));
+      w.sendInputEvent({ type: 'mouseDown', ...p, button: 'left', clickCount: 1 });
+      w.sendInputEvent({ type: 'mouseUp', ...p, button: 'left', clickCount: 1 });
+    },
+    { x, y },
+  );
 }
 
 /** Закрыть окно и дождаться выхода: следующий запуск на том же профиле иначе упрётся в блокировку одного экземпляра. */

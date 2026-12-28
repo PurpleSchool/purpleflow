@@ -3,7 +3,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { launch, makeSandbox, openRepoProject, quit } from './harness';
+import { launch, makeSandbox, openRepoProject, pickInPage, quit } from './harness';
 
 /** Открыть панель слева вкладкой над ней (повторное нажатие закрыло бы её). */
 async function panel(page: Page, name: 'Слои' | 'Чат' | 'Система') {
@@ -1855,10 +1855,7 @@ test('дизайн: вкладка «Браузер» в панели макет
     // «Указать элемент» — указателем в поле ввода внизу холста.
     await web.getByRole('button', { name: 'Указать элемент' }).click();
     await expect(web.getByText(/Наведите на элемент/)).toBeVisible();
-    const vb = (await view.boundingBox())!;
-    await page.mouse.move(vb.x + 150, vb.y + 140);
-    await page.mouse.move(vb.x + 160, vb.y + 145);
-    await page.mouse.click(vb.x + 160, vb.y + 145);
+    await pickInPage(view, 160, 145);
     await expect(page.locator('.design-compose textarea')).toHaveValue('⌖Ссылка «Создать» ');
 
     // Другая вкладка — страница уходит из окна вместе с панелью браузера.

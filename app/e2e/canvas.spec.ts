@@ -3,7 +3,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { launch, makeSandbox, openRepoProject, quit } from './harness';
+import { launch, makeSandbox, openRepoProject, pickInPage, quit } from './harness';
 
 // Сессия «Доска»: доска .canvas из проекта (формат Obsidian), ноды и связи на полотне, заметка двойным кликом,
 // файл из «Файлов», ⌘Z, правка снаружи, «В чат» и чат на всю доску, фильтр истории и вкладка «Доски».
@@ -1160,10 +1160,7 @@ test('шапка и панели доски: «Сохранить» и ⌘S, и�
       .toContain(String(port));
     await web.getByRole('button', { name: 'Указать элемент' }).click();
     await expect(web.getByText(/Наведите на элемент/)).toBeVisible();
-    const vb = (await view.boundingBox())!;
-    await page.mouse.move(vb.x + 150, vb.y + 140);
-    await page.mouse.move(vb.x + 160, vb.y + 145);
-    await page.mouse.click(vb.x + 160, vb.y + 145);
+    await pickInPage(view, 160, 145);
     await expect(page.locator('.design-compose textarea')).toHaveValue('⌖Ссылка «Создать» ');
     if (process.env.PURPLEFLOW_SHOTS) await page.screenshot({ path: path.join(process.env.PURPLEFLOW_SHOTS, 'pf-canvas-pick.png') });
     expect(l.errors).toEqual([]);
