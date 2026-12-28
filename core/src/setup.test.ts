@@ -24,7 +24,7 @@ function sandbox(t: { after: (fn: () => void) => void }, whenGlobal: string) {
     path.join(bin, 'npm'),
     `#!/bin/sh
 echo "$*" >> "${log}"
-tool() { mkdir -p "$1"; printf '#!/bin/sh\\necho 1.2.3\\n' > "$1/openspec"; chmod +x "$1/openspec"; }
+tool() { mkdir -p "$1"; printf '#!/bin/sh\\necho 1.2.3\\n' > "$1/openspec"; chmod +x "$1/openspec"; cp "$1/openspec" "$1/opencode"; }
 case "$*" in
   *--prefix*) tool "$6/bin" ;;
   *) ${whenGlobal} ;;
@@ -42,6 +42,13 @@ test('installTool: ставит зашитый пакет глобально и 
   assert.equal(r.ok, true, r.error);
   assert.equal(r.info?.version, '1.2.3');
   assert.deepEqual(s.calls(), ['install --global --no-audit --no-fund @fission-ai/openspec']);
+});
+
+test('installTool: opencode — вторая версия, с разрешённым установочным скриптом', { skip }, async (t) => {
+  const s = sandbox(t, 'tool "$(dirname "$0")"');
+  const r = await installTool('opencode', s.env);
+  assert.equal(r.ok, true, r.error);
+  assert.deepEqual(s.calls(), ['install --global --no-audit --no-fund --allow-scripts=@opencode/cli @opencode/cli']);
 });
 
 test('installTool: нет прав на глобальный каталог — ставит в домашний и дополняет PATH', { skip }, async (t) => {

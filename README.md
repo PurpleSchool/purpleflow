@@ -123,7 +123,7 @@ flowchart LR
 ```bash
 npm i -g @anthropic-ai/claude-code @openai/codex @fission-ai/openspec
 # по желанию — opencode и его провайдеры:
-npm i -g opencode-ai && opencode auth login
+npm i -g @opencode/cli && opencode auth login
 # по желанию — Antigravity CLI 1.5+: пакета в npm нет, ставится установщиком Google
 # (https://antigravity.google/docs/cli/install). С AI-прокси PurpleSchool вход в Google не нужен.
 ```

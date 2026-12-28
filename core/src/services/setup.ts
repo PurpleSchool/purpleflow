@@ -6,19 +6,26 @@ import { addToPath, detectTool, prependPath, which } from '../env.js';
 import { run } from '../proc.js';
 import type { ToolInstallResult, ToolName } from '../types.js';
 
+/**
+ * OpenCode 2. Первая версия — пакет opencode-ai: исправлений она почти не получает и падает на базе, которую обновила
+ * вторая (#97). Команда у обеих одна, поэтому у кого стоит 1.x — остаётся она: ставим, только когда opencode нет.
+ */
+export const OPENCODE_PACKAGE = '@opencode/cli';
+
 const NPM_PACKAGES: Partial<Record<ToolName, string>> = {
   claude: '@anthropic-ai/claude-code',
   codex: '@openai/codex',
-  opencode: 'opencode-ai',
+  opencode: OPENCODE_PACKAGE,
   openspec: '@fission-ai/openspec',
 };
 
 /**
- * npm 11 по умолчанию не запускает install-скрипты пакетов, а claude-code без своего скрипта не ставит исполняемый файл.
- * Разрешаем скрипт только ему — так же делал прежний мастер ai-for-code. Старый npm принимает флаг как обычный параметр.
+ * npm 11 по умолчанию не запускает install-скрипты пакетов, а claude-code и opencode без своего скрипта не ставят
+ * исполняемый файл. Разрешаем скрипты только им — так же делал прежний мастер ai-for-code. Старый npm принимает флаг как обычный параметр.
  */
-const ALLOW_SCRIPTS: Partial<Record<ToolName, string[]>> = {
+export const ALLOW_SCRIPTS: Partial<Record<ToolName, string[]>> = {
   claude: ['--allow-scripts=@anthropic-ai/claude-code'],
+  opencode: [`--allow-scripts=${OPENCODE_PACKAGE}`],
 };
 
 const INSTALL_TIMEOUT_MS = 5 * 60_000;

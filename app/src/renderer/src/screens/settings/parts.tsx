@@ -9,7 +9,7 @@ export const TOOL_INFO: Record<ToolName, { title: string; install: string; note?
   git: { title: 'Git', install: 'git-scm.com' },
   claude: { title: 'Claude Code', install: 'npm i -g @anthropic-ai/claude-code' },
   codex: { title: 'Codex CLI', install: 'npm i -g @openai/codex' },
-  opencode: { title: 'OpenCode', install: 'npm i -g opencode-ai' },
+  opencode: { title: 'OpenCode', install: 'npm i -g @opencode/cli' },
   // У Antigravity CLI нет пакета в npm — только установщик Google.
   agy: {
     title: 'Antigravity CLI',

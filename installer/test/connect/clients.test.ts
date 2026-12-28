@@ -169,7 +169,10 @@ test('a missing terminal agent is installed from npm; editors are never installe
     );
     const opencode = invoke(s, 'anthropic', 'opencode', 'check');
     assert.equal(opencode.status, 0, opencode.stderr);
-    assert.match(fs.readFileSync(path.join(s.dir, 'npm-calls'), 'utf8'), /install --global .*opencode-ai/);
+    assert.match(
+      fs.readFileSync(path.join(s.dir, 'npm-calls'), 'utf8'),
+      /install --global .*--allow-scripts=@opencode\/cli .*@opencode\/cli/,
+    );
     fs.rmSync(path.join(s.dir, 'npm-calls'));
     // Neovim — редактор: его не ставим, а просим поставить самому.
     const nvim = invoke(s, 'anthropic', 'neovim-avante', 'check');

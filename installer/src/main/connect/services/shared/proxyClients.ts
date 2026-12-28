@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { ALLOW_SCRIPTS, OPENCODE_PACKAGE } from '@core/services/setup';
 import { commandExists, crushrcPath, homeDir, openCodeConfigPath, piModelsPath, neovimConfigDir } from '../../core/os.js';
 import { ANTHROPIC_BASE_URL } from '../../constants.js';
 import { ensureNpmCli, requireCommand } from '../../core/applications.js';
@@ -69,7 +70,7 @@ export function buildOpenCode(family: Family): Target {
     title: 'OpenCode',
     hint: 'поставим, если его нет',
     detect: () => commandExists('opencode'),
-    ensureAvailable: (dryRun) => ensureNpmCli({ command: 'opencode', pkg: 'opencode-ai' }, dryRun),
+    ensureAvailable: (dryRun) => ensureNpmCli({ command: 'opencode', pkg: OPENCODE_PACKAGE, extraArgs: ALLOW_SCRIPTS.opencode }, dryRun),
     async apply(ctx) {
       const model = selectedModel(ctx);
       const configPath = openCodeConfigPath();
