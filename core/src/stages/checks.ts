@@ -147,19 +147,15 @@ function checkResult(
   r: Awaited<ReturnType<Kernel['exec']>>,
 ): CheckResult {
   const output = (r.stdout + (r.stderr ? '\n' + r.stderr : '')).trim();
+  // Команда что-то напечатала — значит, запускалась: её вывод важнее ошибки запуска.
+  const detail = output || (r.spawnError ? `Не удалось запустить: ${r.spawnError}` : '');
   const check: CheckResult = {
     kind,
     command,
     passed: r.code === 0 && !r.timedOut && !r.spawnError,
     exitCode: r.code,
     durationMs: r.durationMs,
-    // Команда что-то напечатала — значит, запускалась: её вывод важнее ошибки запуска.
-    output:
-      r.spawnError && !output
-        ? `Не удалось запустить: ${r.spawnError}`
-        : output.length > MAX_TEST_OUTPUT
-          ? '…\n' + output.slice(-MAX_TEST_OUTPUT)
-          : output,
+    output: detail.length > MAX_TEST_OUTPUT ? '…\n' + detail.slice(-MAX_TEST_OUTPUT) : detail,
     timedOut: r.timedOut || undefined,
   };
   k.log(
