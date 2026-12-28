@@ -247,6 +247,13 @@ test('runOpencode: ошибка событием при коде 0 — пров�
   const auth = fakeOpencode(t, [], { code: 1, stderr: '401 Unauthorized' });
   assert.match((await runOpencode(opts(auth.bin, auth.dir).o)).error ?? '', /opencode auth login/);
 
+  // База общая с OpenCode 2, а команда — первой версии (#97).
+  const db = fakeOpencode(t, [], { code: 1, stderr: '\x1b[91m\x1b[1mError: \x1b[0mUnexpected error\n\nno such column: project_id' });
+  assert.match((await runOpencode(opts(db.bin, db.dir).o)).error ?? '', /обновил OpenCode 2.*@opencode\/cli/);
+
+  const colored = fakeOpencode(t, [], { code: 1, stderr: '\x1b[91m\x1b[1mError: \x1b[0mсбой' });
+  assert.equal((await runOpencode(opts(colored.bin, colored.dir).o)).error, 'opencode: Error: сбой');
+
   const code = fakeOpencode(t, [], { code: 1, stderr: 'паника' });
   assert.match((await runOpencode(opts(code.bin, code.dir).o)).error ?? '', /паника/);
 

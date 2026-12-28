@@ -192,6 +192,8 @@ export function explainFailure(agent: string, raw: string, auth: 'proxy' | 'logi
   // Пробный баланс PurpleSchool: прокси объясняет сам, какая модель доступна и где оформить подписку.
   const trial = /Модель «[^»]+» недоступна на пробном балансе[^"\n]*/.exec(raw);
   if (trial) return failure('trial', `${agent}: ${trial[0].replace(/\\n/g, ' ').trim()}`);
+  // Цвета терминала в сообщении — мусор вида «[91m».
+  raw = stripAnsi(raw);
   const t = raw.toLowerCase();
   if (
     /invalid api key|invalid x-api-key|authentication_error|unauthorized|\b401\b|not logged in|please run \/login|login required/.test(t)

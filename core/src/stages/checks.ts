@@ -153,11 +153,13 @@ function checkResult(
     passed: r.code === 0 && !r.timedOut && !r.spawnError,
     exitCode: r.code,
     durationMs: r.durationMs,
-    output: r.spawnError
-      ? `Не удалось запустить: ${r.spawnError}`
-      : output.length > MAX_TEST_OUTPUT
-        ? '…\n' + output.slice(-MAX_TEST_OUTPUT)
-        : output,
+    // Команда что-то напечатала — значит, запускалась: её вывод важнее ошибки запуска.
+    output:
+      r.spawnError && !output
+        ? `Не удалось запустить: ${r.spawnError}`
+        : output.length > MAX_TEST_OUTPUT
+          ? '…\n' + output.slice(-MAX_TEST_OUTPUT)
+          : output,
     timedOut: r.timedOut || undefined,
   };
   k.log(

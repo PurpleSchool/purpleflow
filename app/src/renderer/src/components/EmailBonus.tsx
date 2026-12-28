@@ -90,13 +90,19 @@ export function EmailBonus() {
     }
   };
 
+  /** Почта подтверждена: не вышло начислить сразу — на месте формы кода останется кнопка «Получить токены». */
+  const verified = () => {
+    setInfo((i) => i && { ...i, isEmailVerified: true });
+    return claim();
+  };
+
   const send = async () => {
     setBusy('send');
     setError('');
     try {
       const r = await bridge.account.requestEmailCode();
       if (!r.ok) return setError(r.error);
-      if (r.data.isVerified) return void (await claim());
+      if (r.data.isVerified) return void (await verified());
       setSent(r.data);
       setCode('');
     } finally {
@@ -114,7 +120,7 @@ export function EmailBonus() {
         setCode('');
         return setError(r.error);
       }
-      if (r.data.isVerified) await claim();
+      if (r.data.isVerified) await verified();
     } finally {
       setBusy((b) => (b === 'confirm' ? null : b));
     }

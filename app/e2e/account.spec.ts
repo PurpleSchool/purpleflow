@@ -10,6 +10,7 @@ let box: Sandbox;
 let l: Launched;
 let api: http.Server;
 let calls: string[];
+let claimLimited = false;
 let modelCatalogDelay: Promise<void> | undefined;
 
 const EMAIL = 'new@ya.ru';
@@ -33,6 +34,7 @@ const KEY = { id: 1, name: 'PurpleFlow', proxyKey: 'sk-test-abcd', effectiveStat
 
 function fakeApi() {
   const state = { verified: false, granted: false, key: false };
+  claimLimited = false;
   const token = `h.${Buffer.from(JSON.stringify({ email: EMAIL })).toString('base64url')}.s`;
   return http.createServer((req, res) => {
     let body = '';
@@ -90,6 +92,7 @@ function fakeApi() {
           state.verified = true;
           return json({ email: EMAIL, isVerified: true, expiredAt: null, resendAvailableAt: null, attemptsRemaining: 0 });
         case 'POST /public/ai-proxy/initial-balance/claim':
+          if (claimLimited) return json({ statusCode: 429, message: 'Слишком много запросов. Попробуйте позже.' }, 429);
           if (!state.verified) return json({ statusCode: 403, message: 'Почта не подтверждена' }, 403);
           state.granted = true;
           return json(GRANT);
@@ -169,7 +172,12 @@ test('регистрация → подтверждение почты кодо�
   const code = p.getByLabel('Код из письма');
   await code.fill('111111');
   await expect(p.getByRole('alert')).toContainText('Неверный код подтверждения');
+  // Лимит начисления суточный: окно не обещает, что хватит минуты (#98).
+  claimLimited = true;
   await code.fill('123456');
+  await expect(p.getByRole('alert')).toContainText('Попробуйте через сутки');
+  claimLimited = false;
+  await p.getByRole('button', { name: 'Получить токены' }).click();
   await expect(p.getByText('Стартовый баланс начислен: 500 000 токенов')).toBeVisible();
   expect(calls).toContain('POST /public/ai-proxy/initial-balance/claim');
   if (process.env.PF_SHOT) await p.locator('.acc-card').screenshot({ path: `${process.env.PF_SHOT}-done.png` });

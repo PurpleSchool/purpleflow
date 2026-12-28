@@ -362,6 +362,14 @@ export async function runOpencode(o: OpencodeOptions): Promise<AgentResult> {
 
 /** Сбой opencode понятной фразой: свои провайдеры он подключает сам, поэтому и подсказки — про его вход и имя модели. */
 export function opencodeFailure(raw: string, model: string | undefined, proxy: boolean): Failure {
+  // База opencode общая для всех версий: opencode 2 (например, приложение на компьютере) обновил её, и первая версия
+  // в ней спотыкается. В opencode 1 это чинить не будут (anomalyco/opencode#69565) — помогает только обновление.
+  if (/no such column: project_id/i.test(raw))
+    return {
+      kind: 'other',
+      error:
+        'opencode: базу данных уже обновил OpenCode 2, а PurpleFlow запускает OpenCode 1 — с новой базой он не работает. Обновите команду: npm uninstall -g opencode-ai, затем npm install -g @opencode/cli. Если в настройках PurpleFlow указан путь к opencode, проверьте, что он ведёт к новой версии.',
+    };
   // Неизвестные провайдер или модель opencode отдаёт безликой «Unexpected server error».
   if (/unexpected server error|providermodelnotfound|provider.*not found/i.test(raw))
     return {

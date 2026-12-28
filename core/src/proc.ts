@@ -1,5 +1,5 @@
 import spawn from 'cross-spawn';
-import type { ChildProcess } from 'node:child_process';
+import { spawn as spawnShell, type ChildProcess } from 'node:child_process';
 import type { Writable } from 'node:stream';
 import treeKill from 'tree-kill';
 import { FailureError } from './failure.js';
@@ -187,7 +187,9 @@ export function run(cmd: string, args: string[], opts: RunOptions): Promise<RunR
           stdio: ['pipe', 'pipe', 'pipe', 'pipe'],
         });
       } else {
-        child = opts.shell ? spawn(cmd, { ...spawnOptions, shell: true }) : spawn(cmd, args, spawnOptions);
+        // Шелл — без cross-spawn: на Windows он считает код выхода 1 при shell: true ненайденной программой и вместо
+        // упавших тестов отдавал бы «spawn … ENOENT» (#99).
+        child = opts.shell ? spawnShell(cmd, { ...spawnOptions, shell: true }) : spawn(cmd, args, spawnOptions);
       }
     } catch (e) {
       resolve({

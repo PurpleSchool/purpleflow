@@ -279,8 +279,16 @@ export function confirmEmailCode(code: string): Promise<AccountResult<EmailVerif
 }
 
 /** Начисление стартового баланса; повторный вызов вернёт уже выданный грант. Лимит сервера — три вызова в сутки с IP. */
-export function claimInitialBalance(): Promise<AccountResult<InitialBalanceGrant>> {
-  return authed<InitialBalanceGrant>('POST', '/public/ai-proxy/initial-balance/claim');
+export async function claimInitialBalance(): Promise<AccountResult<InitialBalanceGrant>> {
+  const r = await authed<InitialBalanceGrant>('POST', '/public/ai-proxy/initial-balance/claim');
+  // Общий текст «подождите минуту» здесь врёт: лимит суточный, и каждое новое нажатие считается ещё сутки (#98).
+  if (!r.ok && r.code === 'rate')
+    return {
+      ...r,
+      error:
+        'Лимит попыток с вашего IP-адреса на сегодня исчерпан — возможно, не вами: адрес бывает общим у сети или VPN. Попробуйте через сутки и не нажимайте кнопку раньше: каждая попытка продлевает ожидание.',
+    };
+  return r;
 }
 
 const big = (v: string | undefined) => {

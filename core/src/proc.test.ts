@@ -100,6 +100,19 @@ test('таймаут срабатывает и когда вывод держи�
   assert.ok(r.durationMs < 5000, `ждали ${r.durationMs} мс`);
 });
 
+test('команда через шелл вышла с кодом 1: вывод и код на месте, а не ошибка запуска', async () => {
+  // На Windows cross-spawn выдавал бы здесь «spawn … ENOENT» (#99).
+  const r = await run(`node -e "console.log('out');console.error('err');process.exit(1)"`, [], {
+    cwd: process.cwd(),
+    env: process.env,
+    shell: true,
+  });
+  assert.equal(r.spawnError, undefined);
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, /out/);
+  assert.match(r.stderr, /err/);
+});
+
 test('сбой учёта PID не оставляет процесс без присмотра', async (t) => {
   t.after(() => setPidTracker(null));
   setPidTracker({
