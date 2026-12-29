@@ -506,6 +506,19 @@ test('claudeNotice: окружение сессии, заполнение кон
   );
 });
 
+test('toolView: подробности не разрывают эмодзи на границе', () => {
+  const detail = (prompt: string) => toolView('Task', { prompt }).detail;
+  const before = 'a'.repeat(2999);
+  assert.equal(detail(`${before}😀b`), `${before}\n… (+3)`);
+  assert.equal(detail(`${before}😀${'b'.repeat(6000)}`), `${before}\n… (+6002)`);
+  const fits = `${'a'.repeat(2998)}😀`;
+  assert.equal(detail(`${fits}b`), `${fits}\n… (+1)`);
+  assert.equal(detail(fits), fits);
+  assert.equal(detail('короткий 😀'), 'короткий 😀');
+  assert.equal(detail('x'.repeat(3001)), `${'x'.repeat(3000)}\n… (+1)`);
+  assert.equal(detail('x'.repeat(9000)), `${'x'.repeat(3000)}\n… (+6000)`);
+});
+
 test('toolView: строки вызовов, подробности, план и вопросы', () => {
   assert.equal(toolName('mcp__github__create_issue'), 'github · create_issue');
   assert.deepEqual(toolView('mcp__github__create_issue', { title: 'x' }), { text: 'github · create_issue', detail: undefined });

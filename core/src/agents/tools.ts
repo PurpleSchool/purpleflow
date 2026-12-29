@@ -23,7 +23,11 @@ const SUBAGENT = new Set(['Task', 'Agent']);
 const firstLine = (v: unknown, max = 160) => String(v).trim().split('\n')[0].slice(0, max);
 
 function clipText(s: string, max: number): string {
-  return s.length > max ? `${s.slice(0, max)}\n… (+${s.length - max})` : s;
+  if (s.length <= max) return s;
+  const last = s.charCodeAt(max - 1);
+  const next = s.charCodeAt(max);
+  const end = last >= 0xd800 && last <= 0xdbff && next >= 0xdc00 && next <= 0xdfff ? max - 1 : max;
+  return `${s.slice(0, end)}\n… (+${s.length - end})`;
 }
 
 function lines(s: unknown, max: number): string[] {
