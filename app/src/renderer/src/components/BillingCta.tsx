@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { CreditCard, KeyRound, Sparkles, Wallet, X } from 'lucide-react';
 import type { FailureKind } from '@purpleflow/core';
 import type { CtaPlace } from '../../../shared/usage-events';
-import { balanceAlert, ctaForError, plansUrl } from '../lib/billing';
+import { balanceAlert, ctaForError, plansUrl, topUpReason } from '../lib/billing';
 import { useStore } from '../lib/store';
 import { trackCta, useBalance } from '../lib/useBalance';
 import { Button } from './ui';
@@ -98,6 +98,23 @@ export function BillingCard({
         </Button>
       )}
     </div>
+  );
+}
+
+/** Ссылка в строке ошибки, где плашке нет места: кончились токены или модель не по балансу. Другая ошибка — ничего. */
+export function TopUpLink({ error, kind, place }: { error?: string | null; kind?: FailureKind; place: CtaPlace }) {
+  const reason = topUpReason(error, kind);
+  useEffect(() => {
+    if (reason) trackCta('shown', place, reason);
+  }, [reason, place]);
+  if (!reason) return null;
+  return (
+    <>
+      {' '}
+      <a className="link" href={plansUrl(place, reason)} target="_blank" rel="noreferrer" onClick={() => trackCta('click', place, reason)}>
+        {reason === 'balance' ? 'Получить токены' : 'Оформить подписку'}
+      </a>
+    </>
   );
 }
 

@@ -36,6 +36,7 @@ const bridge: InstallerBridge = {
   },
   account: {
     state: () => ipcRenderer.invoke('account:state'),
+    emptyBalance: () => ipcRenderer.invoke('account:emptyBalance'),
     login: (email, password) => ipcRenderer.invoke('account:login', email, password),
     register: (p) => ipcRenderer.invoke('account:register', p),
     restore: (email) => ipcRenderer.invoke('account:restore', email),

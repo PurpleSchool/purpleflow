@@ -28,6 +28,7 @@ import { Button, Input, TextArea } from '../../components/ui';
 import { shortPath } from '../../lib/format';
 import { type Cmd, type Cmds, type LoadedProject, RepoChecklist, WORKSPACES, saveLoaded } from './common';
 import { bridge, cleanErr } from '../../lib/api';
+import { TopUpLink } from '../../components/BillingCta';
 
 // ——— Команды и окружение ———
 export function CommandsPanel({ p, onSaved, onDirty }: { p: LoadedProject; onSaved: () => void; onDirty: (d: boolean) => void }) {
@@ -509,7 +510,10 @@ export function CommandsPanel({ p, onSaved, onDirty }: { p: LoadedProject; onSav
       </div>
       <div className="cmd-actions">
         {error ? (
-          <p className="inline-error">{error}</p>
+          <p className="inline-error">
+            {error}
+            <TopUpLink error={error} place="action_error" />
+          </p>
         ) : (
           <p className="cmd-foot">Нейросеть только читает файлы проекта — package.json, конфиги, CI — и ничего не меняет.</p>
         )}

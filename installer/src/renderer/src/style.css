@@ -891,6 +891,34 @@ footer {
 .task .mark.ok {
   animation: pop 0.4s var(--ease);
 }
+.tokens {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-m);
+  background: var(--accent-wash);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+.tokens-text {
+  flex: 1 1 180px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--fs-13);
+}
+.tokens-text b {
+  font-weight: 500;
+}
+.tokens-text span {
+  color: var(--text-3);
+  font-size: var(--fs-12);
+}
+.tokens .btn {
+  text-decoration: none;
+}
+.modal-tokens:empty,
 .modal-actions:empty {
   display: none;
 }

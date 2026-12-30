@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { AccountOverview } from '../../../shared/ipc';
-import { balanceAlert, ctaForError, plansUrl, shortUnits } from './billing';
+import { balanceAlert, ctaForError, plansUrl, shortUnits, topUpReason } from './billing';
 
 const NOW = Date.parse('2026-12-04T12:00:00Z');
 const ov = (b: Partial<AccountOverview['balance']>, plan: AccountOverview['currentPlan'] = null): AccountOverview => ({
@@ -44,6 +44,16 @@ test('предложение по ошибке: баланс, пробный, к
   // Причина из ядра важнее слов в тексте.
   assert.equal(ctaForError('Команда подготовки упала: src/billing.ts', 'setup'), null);
   assert.equal(ctaForError('claude: что-то новое', 'balance'), 'balance');
+});
+
+test('ссылка у ошибки одним текстом: нехватка токенов и пробный баланс — да, прочие сбои — нет', () => {
+  assert.equal(topUpReason('Не получилось ответить: claude: закончились токены или кредиты на балансе PurpleSchool.'), 'balance');
+  assert.equal(topUpReason('codex: Модель «gpt-6-sol» недоступна на пробном балансе. Оформите подписку'), 'trial');
+  assert.equal(topUpReason('claude: нет соединения с прокси PurpleSchool. Проверьте сеть.'), null);
+  assert.equal(topUpReason('Команда упала: src/billing.ts, quota'), null);
+  assert.equal(topUpReason('claude: что-то новое', 'balance'), 'balance');
+  assert.equal(topUpReason('claude: прокси PurpleSchool отклонил ключ.', 'auth'), null);
+  assert.equal(topUpReason(null), null);
 });
 
 test('плашка баланса: всё хорошо — нет', () => {

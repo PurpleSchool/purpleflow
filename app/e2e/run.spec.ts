@@ -359,6 +359,20 @@ test('менеджер прогона отвечает на вопрос', async
   await expect(l.page.getByText('Всё идёт по плану.').first()).toBeVisible({ timeout: 60_000 });
 });
 
+test('у менеджера кончились токены — под ошибкой ссылка на их получение', async () => {
+  await startRun(l.page, 'Быстрая правка', 'Добавь функцию mul в src/math.js');
+  await expect(accept(l.page)).toBeVisible({ timeout: 60_000 });
+  const field = l.page.locator('.manager-compose textarea');
+  await field.fill('КОНЧИЛИСЬ_ТОКЕНЫ как дела?');
+  await field.press('Enter');
+  const failed = l.page.locator('.msg-manager.is-error');
+  await expect(failed).toContainText('закончились токены', { timeout: 60_000 });
+  await expect(failed.getByRole('link', { name: 'Получить токены' })).toHaveAttribute(
+    'href',
+    /purpleschool\.ru\/ai-for-code.*utm_campaign=balance&utm_content=manager/,
+  );
+});
+
 test('менеджеру можно приложить скриншот: превью в поле, картинка в сообщении', async () => {
   await startRun(l.page, 'Быстрая правка', 'Добавь функцию mul в src/math.js');
   await expect(accept(l.page)).toBeVisible({ timeout: 60_000 });

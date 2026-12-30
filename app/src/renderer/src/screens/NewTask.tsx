@@ -14,6 +14,7 @@ import { PromptImproveButton } from '../components/PromptImprove';
 import { usePromptImprovement } from '../lib/usePromptImprovement';
 import { insertDictation } from '../lib/wav';
 import { bridge, cleanErr } from '../lib/api';
+import { TopUpLink } from '../components/BillingCta';
 
 const LAST_PROJECT = 'purpleflow.lastProject';
 const AUTOPILOT_KEY = 'purpleflow.autopilot';
@@ -616,7 +617,12 @@ export function NewTaskScreen({
         </div>
       </div>
       <footer className="actionbar">
-        {error && <span className="actionbar-error">{error}</span>}
+        {error && (
+          <span className="actionbar-error">
+            {error}
+            <TopUpLink error={error} place="action_error" />
+          </span>
+        )}
         {dirtyError && (
           <span className="dirty-actions">
             <Button

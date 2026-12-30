@@ -4,6 +4,7 @@ import { CheckCircle2, PlugZap, XCircle } from 'lucide-react';
 import { Button } from '../../components/ui';
 import { AGENT_KINDS, agentList } from '../../lib/tools';
 import type { SettingsDraft } from './useSettingsDraft';
+import { TopUpLink } from '../../components/BillingCta';
 
 export const TOOL_INFO: Record<ToolName, { title: string; install: string; note?: string }> = {
   git: { title: 'Git', install: 'git-scm.com' },
@@ -153,7 +154,10 @@ export function ChecksList({ checks }: { checks: ConnectionCheck[] }) {
             <span className="muted mono">
               {c.model} · {(c.durationMs / 1000).toFixed(1)} с
             </span>
-            <p>{c.ok ? `Ответил: «${c.reply}»` : c.error}</p>
+            <p>
+              {c.ok ? `Ответил: «${c.reply}»` : c.error}
+              {!c.ok && <TopUpLink error={c.error} kind={c.errorKind} place="connection" />}
+            </p>
           </div>
         </div>
       ))}

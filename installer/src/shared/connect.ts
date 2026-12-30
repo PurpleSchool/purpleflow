@@ -23,6 +23,8 @@ export interface ClientResult {
   error?: string;
   /** Ключ не подошёл: нужен вход в аккаунт. */
   needLogin?: boolean;
+  /** Модель не ответила из-за баланса: окно покажет, где получить токены. */
+  needTokens?: boolean;
 }
 
 export interface ConnectProgress {

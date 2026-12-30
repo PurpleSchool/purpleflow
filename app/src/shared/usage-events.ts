@@ -172,6 +172,9 @@ export const CTA_PLACES = [
   'media_settings',
   'account',
   'models',
+  'manager',
+  'connection',
+  'action_error',
 ] as const;
 export const CTA_REASONS = ['balance', 'trial', 'auth', 'low', 'expiring', 'images', 'plans'] as const;
 export type CtaPlace = (typeof CTA_PLACES)[number];

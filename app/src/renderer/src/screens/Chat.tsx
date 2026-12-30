@@ -36,7 +36,7 @@ import {
 } from 'lucide-react';
 import type { AgentKind, ChatBgTask, ChatFile, ChatMessage, ChatUiSurface, ProjectListItem } from '@purpleflow/core';
 import { AssistantMessage } from './ChatAnswer';
-import { BalanceStrip } from '../components/BillingCta';
+import { BalanceStrip, TopUpLink } from '../components/BillingCta';
 import { useMentions } from './ChatMentions';
 import { Button } from '../components/ui';
 import { Select, useOutside } from '../components/Dropdown';
@@ -940,7 +940,12 @@ export function ChatScreen({
           )}
 
           <div className="chat-compose-wrap" ref={composeWrap} hidden={layout === 'feed'}>
-            {error && <p className="chat-error">{error}</p>}
+            {error && (
+              <p className="chat-error">
+                {error}
+                <TopUpLink error={error} place="action_error" />
+              </p>
+            )}
             {loginHint > 0 && <GenLoginHint key={loginHint} onClose={() => setLoginHint(0)} />}
             <BalanceStrip />
             {layout !== 'feed' && bgBar}

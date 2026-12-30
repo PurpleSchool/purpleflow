@@ -80,6 +80,8 @@ export interface InstallerBridge {
   };
   account: {
     state(): Promise<AccountState>;
+    /** Пуст ли баланс; null — не вошли или не удалось узнать. */
+    emptyBalance(): Promise<boolean | null>;
     login(email: string, password: string): Promise<AccountResult>;
     register(p: { name: string; email: string; password: string; mailing: boolean }): Promise<AccountResult>;
     restore(email: string): Promise<AccountResult & { message?: string }>;

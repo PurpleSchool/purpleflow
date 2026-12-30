@@ -117,6 +117,7 @@ ipcMain.on('installer:quit', () => app.quit());
 
 ipcMain.handle('connect:scan', () => runWorker({ type: 'scan' }));
 ipcMain.handle('account:state', () => account.accountState());
+ipcMain.handle('account:emptyBalance', () => account.emptyBalance());
 ipcMain.handle('account:login', (_e, email: string, password: string) => account.login(String(email), String(password)));
 ipcMain.handle('account:register', (_e, p: { name: string; email: string; password: string; mailing: boolean }) =>
   account.register({

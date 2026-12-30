@@ -14,10 +14,6 @@ export function limitReason(trigger: LimitTrigger | undefined, attempts: number)
   return null;
 }
 
-/** Стадия упала из-за баланса PurpleSchool: кончились токены или модель недоступна на пробном балансе. */
-export const isBalanceError = (message: string | undefined) =>
-  Boolean(message && /закончились токены или кредиты на балансе PurpleSchool|недоступна на пробном балансе/.test(message));
-
 /** Строка ганта, в которой сейчас прогон (или итоговая — для завершённого). */
 export function currentStage(run: RunFile): StageId {
   if (run.status === 'finished') return 'gate2';

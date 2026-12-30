@@ -1,4 +1,5 @@
 // Настройки ядра, инструменты и роли агентов.
+import type { FailureKind } from './failure.js';
 
 export type ToolName = 'git' | 'claude' | 'codex' | 'opencode' | 'agy' | 'openspec';
 
@@ -135,6 +136,8 @@ export interface ConnectionCheck {
   durationMs: number;
   reply?: string;
   error?: string;
+  /** Причина ошибки: по ней окно предлагает пополнить баланс. */
+  errorKind?: FailureKind;
 }
 
 /** Категория данных PurpleFlow в каталоге приложения: размер и можно ли почистить. */

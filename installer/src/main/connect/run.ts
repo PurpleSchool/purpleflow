@@ -13,6 +13,7 @@ import { services } from './services/registry.js';
 import { codexConfigPath } from './services/openaiCodex/targets/openaiCodexCli.js';
 import { codexEditors } from './services/openaiCodex/targets/codexEditors.js';
 import type { Service, SetupContext, Target } from './core/types.js';
+import { TOKENS_URL } from '../../shared/balance.js';
 import type { ClientInfo, ClientResult, ConnectProgress } from '../../shared/connect';
 
 /** CLI ставит сам установщик, поэтому их строки есть всегда; остальное показываем, только если приложение найдено. */
@@ -109,6 +110,7 @@ function preferredModel(service: Service, catalog: ModelCatalog): string {
 }
 
 export class KeyRejected extends Error {}
+class NoTokens extends Error {}
 
 /**
  * Модель без выбора: по умолчанию — средняя, и сразу проверочный запрос. На пробном балансе прокси отвечает 400
@@ -140,13 +142,13 @@ async function pickModel(service: Service, apiKey: string): Promise<{ model: str
     if (!next) break;
     model = next;
   }
-  throw new Error('Прокси не принял ни одну модель — проверьте баланс в личном кабинете PurpleSchool. Настройки не записаны.');
+  throw new NoTokens('Прокси не принял ни одну модель — проверьте баланс PurpleSchool. Настройки не записаны.');
 }
 
 function checkNote(check: ProbeResult, apiKey: string): string | undefined {
   if (check.ok) return undefined;
   const detail = check.detail ? `: ${check.detail.replaceAll(apiKey, '[ключ скрыт]').slice(0, 300)}` : '';
-  if (check.status === 402) return `Похоже, закончился баланс${detail}. Пополните его в личном кабинете PurpleSchool.`;
+  if (check.status === 402) return `Похоже, закончился баланс${detail}. Пополните его: ${TOKENS_URL}`;
   return `Проверочный запрос к модели не прошёл${check.status ? ` (HTTP ${check.status})` : ''}${detail}.`;
 }
 
@@ -203,7 +205,8 @@ export async function applyChanges(
           for (const t of ready) progress({ id: t.id, status: 'running', stage: 'model' });
           picked = await pickModel(service, apiKey);
         } catch (e) {
-          for (const t of ready) done({ id: t.id, ok: false, error: message(e), needLogin: e instanceof KeyRejected });
+          for (const t of ready)
+            done({ id: t.id, ok: false, error: message(e), needLogin: e instanceof KeyRejected, needTokens: e instanceof NoTokens });
         }
         if (picked) {
           const ctx: SetupContext = {
@@ -227,6 +230,7 @@ export async function applyChanges(
                 id: t.id,
                 ok: true,
                 model: picked.catalog[picked.model] ?? picked.model,
+                ...(picked.check.status === 402 ? { needTokens: true } : {}),
                 notes: [...(warning ? [warning] : []), ...(early.get(t.id) ?? []), ...notes],
               });
             } catch (e) {

@@ -569,6 +569,7 @@ interface Result {
   notes?: string[];
   error?: string;
   needLogin?: boolean;
+  needTokens?: boolean;
 }
 function connect(
   s: ReturnType<typeof sandbox>,
@@ -644,6 +645,23 @@ test('connect: trial balance — a model rejected with 400 is replaced by the on
   }
 });
 
+test('connect: empty balance (402) — settings are written, and the window is told to offer tokens', unix, () => {
+  const s = sandbox();
+  try {
+    stub(s, 'claude', 'printf "2.1.300\\n"');
+    const { results } = connect(s, { enable: ['claude-code-cli'], env: { TEST_MODEL: 'claude-sonnet-5', TEST_PROBE_STATUS: '402' } });
+    const r = byId(results, 'claude-code-cli');
+    assert.equal(r.ok, true, r.error);
+    assert.equal(r.needTokens, true);
+    assert.match(r.notes!.join(' '), /закончился баланс.*purpleschool\.ru\/ai-for-code/);
+    // Прочие ошибки проверочного запроса — не про баланс.
+    const other = connect(s, { enable: ['claude-code-cli'], env: { TEST_MODEL: 'claude-sonnet-5', TEST_PROBE_STATUS: '500' } });
+    assert.equal(byId(other.results, 'claude-code-cli').needTokens, undefined);
+  } finally {
+    fs.rmSync(s.dir, { recursive: true, force: true });
+  }
+});
+
 test('connect: when the proxy rejects every model, nothing is written', unix, () => {
   const s = sandbox();
   try {
@@ -654,6 +672,7 @@ test('connect: when the proxy rejects every model, nothing is written', unix, ()
     });
     assert.equal(byId(results, 'openai-codex-cli').ok, false);
     assert.match(byId(results, 'openai-codex-cli').error!, /Настройки не записаны/);
+    assert.equal(byId(results, 'openai-codex-cli').needTokens, true);
     assert.equal(fs.existsSync(path.join(s.dir, '.codex/config.toml')), false);
   } finally {
     fs.rmSync(s.dir, { recursive: true, force: true });

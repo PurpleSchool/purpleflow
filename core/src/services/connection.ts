@@ -63,6 +63,7 @@ export async function testConnection(k: Kernel): Promise<ConnectionCheck[]> {
       durationMs: Date.now() - t0,
       reply: r.text.trim().slice(0, 200),
       error: r.error,
+      errorKind: r.kind,
     };
   };
   try {

@@ -19,6 +19,17 @@ export function ctaForError(error: string | undefined, known?: FailureKind): Ext
   return kind === 'balance' || kind === 'trial' || kind === 'auth' ? kind : null;
 }
 
+/**
+ * То же для ошибки, пришедшей одним текстом (сканирование, улучшение промпта, чат менеджера): узнаём только сообщения
+ * ядра целиком — в чужом тексте слова «баланс» или «billing» ничего не значат.
+ */
+export function topUpReason(error: string | null | undefined, known?: FailureKind): Extract<CtaReason, 'balance' | 'trial'> | null {
+  if (!error) return null;
+  if (known) return known === 'balance' || known === 'trial' ? known : null;
+  if (/закончились токены или кредиты на балансе PurpleSchool/.test(error)) return 'balance';
+  return /Модель «[^»]+» недоступна на пробном балансе/.test(error) ? 'trial' : null;
+}
+
 /** Плашка над полем ввода: токены кончились, кончаются или подписка без автопродления вот-вот закончится. */
 export interface BalanceAlert {
   reason: Extract<CtaReason, 'balance' | 'low' | 'expiring'>;

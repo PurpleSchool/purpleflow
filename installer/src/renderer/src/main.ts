@@ -16,6 +16,7 @@ import gitIcon from './icons/git.svg';
 import crushIcon from './icons/crush.svg';
 import jetbrainsIcon from './icons/jetbrains.svg';
 import type { InstallerUpdate, StepId, StepState } from '../../shared/types';
+import { TOKENS_URL } from '../../shared/balance';
 import type { ClientInfo, ClientResult, ConnectProgress } from '../../shared/connect';
 
 type Phase = 'loading' | 'ready' | 'busy';
@@ -88,6 +89,8 @@ const s = {
   hasKey: false,
   jetbrains: false,
   needLogin: false,
+  /** На балансе PurpleSchool нет токенов: показываем, где их получить. */
+  noTokens: false,
   authMode: 'login' as AuthMode,
   authError: '',
   authInfo: '',
@@ -227,6 +230,13 @@ function toolGroup(group: Tool['group']): string {
     .join('');
 }
 
+/** Модели подключены, но без токенов не ответят: ссылка на страницу, где их получить. */
+const tokensCard = () => `
+  <div class="tokens" role="note">
+    <div class="tokens-text"><b>Не хватает токенов PurpleSchool</b><span>Без них Claude и GPT не ответят. Пополните баланс или оформите подписку.</span></div>
+    <a class="btn btn-primary" href="${esc(TOKENS_URL)}" target="_blank" rel="noreferrer">Получить токены</a>
+  </div>`;
+
 const benefits = () => `<ul class="benefits">${BENEFITS.map((b) => `<li><b>${b.title}</b>${b.text}</li>`).join('')}</ul>`;
 
 /** Правая панель: аккаунт PurpleSchool. Вход нужен только для подключения моделей — установка работает и без него. */
@@ -248,6 +258,7 @@ function side(): string {
                </div>`
         }
         <p class="auth-sub">Включённые слева приложения подключатся к моделям PurpleSchool с ключом этого аккаунта.</p>
+        ${s.noTokens ? tokensCard() : ''}
       </div>
       ${benefits()}`;
   }
@@ -402,7 +413,7 @@ function jobTasks(): Task[] {
 }
 
 let overlay: HTMLElement | null = null;
-const shown = { badge: '', actions: '' };
+const shown = { badge: '', actions: '', tokens: false };
 
 const MARK: Record<TaskState, string> = {
   ok: '<span class="mark ok">✓</span>',
@@ -424,6 +435,7 @@ function renderModal() {
     overlay?.remove();
     overlay = null;
     shown.badge = shown.actions = '';
+    shown.tokens = false;
     return;
   }
   if (!overlay) {
@@ -433,6 +445,7 @@ function renderModal() {
       <div class="modal" role="dialog" aria-live="polite">
         <div class="modal-head"><span class="modal-badge"></span><div><h2></h2><p></p></div></div>
         <ul class="tasks"></ul>
+        <div class="modal-tokens"></div>
         <div class="modal-actions"></div>
       </div>`;
     document.body.append(overlay);
@@ -447,9 +460,13 @@ function renderModal() {
     : failed
       ? `Не получилось: ${failed} из ${tasks.length}. Причина — у пункта ниже.`
       : enable.length && disable.length
-        ? 'Новые подключения работают, лишние сняты.'
+        ? s.noTokens
+          ? 'Подключения обновлены. Осталось получить токены — без них модели не ответят.'
+          : 'Новые подключения работают, лишние сняты.'
         : enable.length
-          ? 'Всё настроено и подключено к моделям PurpleSchool.'
+          ? s.noTokens
+            ? 'Всё настроено. Осталось получить токены — без них модели не ответят.'
+            : 'Всё настроено и подключено к моделям PurpleSchool.'
           : disable.length
             ? 'Подключения к PurpleSchool сняты, приложения остались на месте.'
             : 'Всё установлено.';
@@ -486,6 +503,12 @@ function renderModal() {
     const pct = t.state === 'run' && t.progress != null ? Math.round(t.progress * 100) : null;
     bar.hidden = pct == null;
     if (pct != null) (bar.firstElementChild as HTMLElement).style.width = `${pct}%`;
+  }
+
+  const tokens = done && s.noTokens && enable.length > 0;
+  if (shown.tokens !== tokens) {
+    shown.tokens = tokens;
+    overlay.querySelector('.modal-tokens')!.innerHTML = tokens ? tokensCard() : '';
   }
 
   const actions = done
@@ -572,6 +595,16 @@ function render() {
   renderModal();
 }
 
+/** Остаток на балансе спрашиваем отдельно: экран его не ждёт, а не узнали — ничего не меняем. */
+async function refreshBalance() {
+  const email = s.email;
+  if (!email) return;
+  const empty = await api.account.emptyBalance().catch(() => null);
+  if (empty === null || s.email !== email || s.phase === 'busy' || s.noTokens === empty) return;
+  s.noTokens = empty;
+  update();
+}
+
 async function load() {
   render();
   const [, scan, acc] = await Promise.all([api.check(), api.connect.scan(), api.account.state()]);
@@ -587,6 +620,7 @@ async function load() {
   s.pfWanted = !pfInstalled();
   s.phase = 'ready';
   render();
+  void refreshBalance();
 }
 
 async function apply() {
@@ -608,6 +642,7 @@ async function apply() {
       const c = s.clients.find((x) => x.id === res.id);
       if (c && res.ok) c.configured = enable.includes(res.id);
       if (res.needLogin) s.needLogin = true;
+      if (res.needTokens) s.noTokens = true;
     }
   } else if (r.connect?.type === 'error') s.error = `Настройка прервалась: ${r.connect.error}`;
   // Галочки — по тому, что на самом деле записано на диске, а не по ожиданию.
@@ -663,7 +698,8 @@ async function auth(form: HTMLFormElement) {
     s.email = acc.email;
     s.name = acc.name;
     s.photo = acc.photo;
-    s.needLogin = false;
+    s.needLogin = s.noTokens = false;
+    void refreshBalance();
   } else {
     s.authError = r.error;
     if (r.code === 'exists') s.authMode = 'login';
@@ -716,6 +752,7 @@ document.addEventListener('click', async (e) => {
     await api.account.logout();
     s.email = null;
     s.name = s.photo = '';
+    s.noTokens = false;
     s.needLogin = true;
     s.authMode = 'login';
     render();
@@ -755,5 +792,8 @@ void api.selfUpdate.check().then((u) => {
   s.update = u;
   update();
 });
+
+// Вернулись со страницы оплаты — плашка про токены уходит сама.
+window.addEventListener('focus', () => void refreshBalance());
 
 void load();

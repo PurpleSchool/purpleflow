@@ -26,6 +26,7 @@ import { PromptImproveButton } from '../../components/PromptImprove';
 import { usePromptImprovement } from '../../lib/usePromptImprovement';
 import { onCoreEvent } from '../../lib/store';
 import { bridge, cleanErr } from '../../lib/api';
+import { TopUpLink } from '../../components/BillingCta';
 
 const ACTION: Record<ManagerAction['kind'], { title: string; icon: ReactNode; hint: string }> = {
   command: { title: 'Выполнить команду', icon: <SquareTerminal size={14} />, hint: '' },
@@ -279,6 +280,7 @@ export function ManagerChat({ run, runId, layout }: { run: RunFile; runId: strin
               </div>
             ) : null}
             {m.role === 'user' ? m.text && <p>{m.text}</p> : <Markdown className="md msg-md" source={m.text} />}
+            {m.error && <TopUpLink error={m.text} place="manager" />}
             {m.result && m.result.output && <pre className="msg-output">{m.result.output}</pre>}
             {m.action && <ActionCard m={m} busy={busy} onResolve={resolve} />}
           </div>
@@ -292,7 +294,12 @@ export function ManagerChat({ run, runId, layout }: { run: RunFile; runId: strin
         )}
       </div>
 
-      {error && <p className="manager-error">{error}</p>}
+      {error && (
+        <p className="manager-error">
+          {error}
+          <TopUpLink error={error} place="manager" />
+        </p>
+      )}
       <form
         className="manager-compose"
         onSubmit={(e) => {

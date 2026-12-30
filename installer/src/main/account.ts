@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { app, net, safeStorage } from 'electron';
+import { isEmptyBalance } from '../shared/balance';
 import type { AccountResult, AccountState } from '../shared/connect';
 
 const API = 'https://app.purpleschool.ru/api-v2';
@@ -216,6 +217,14 @@ export async function accountState(): Promise<AccountState> {
     await loadProfile();
   }
   return { email, name, photo };
+}
+
+/** Пуст ли баланс токенов; null — не вошли, нет сети или ответ непонятен: тогда окно молчит. */
+export async function emptyBalance(): Promise<boolean | null> {
+  load();
+  if (!token) return null;
+  const r = await request<unknown>('GET', '/public/ai-proxy/overview', undefined, token);
+  return r.ok ? isEmptyBalance(r.data) : null;
 }
 
 export const accountEmail = () => (load(), email);

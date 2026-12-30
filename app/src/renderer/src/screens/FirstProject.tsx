@@ -23,6 +23,7 @@ import { enabledList } from '../lib/tools';
 import { CmdChips, NotRepoNote, type LoadedProject, loadProject, saveLoaded } from './projects/common';
 import { AgentSwitch } from './settings/parts';
 import { setupStep } from '../lib/setupUsage';
+import { TopUpLink } from '../components/BillingCta';
 
 type Job = 'idle' | 'busy' | 'done' | 'error';
 
@@ -237,6 +238,7 @@ export function FirstProjectScreen({ mode = 'first' }: { mode?: 'first' | 'add' 
             {scanError && (
               <p className="inline-error">
                 <TriangleAlert size={14} /> {scanError}
+                <TopUpLink error={scanError} place="action_error" />
               </p>
             )}
             <div className="fp-actions">
@@ -266,6 +268,7 @@ export function FirstProjectScreen({ mode = 'first' }: { mode?: 'first' | 'add' 
             {error && (
               <p className="inline-error">
                 <TriangleAlert size={14} /> {error}
+                <TopUpLink error={error} place="action_error" />
               </p>
             )}
             <div className="fp-actions">

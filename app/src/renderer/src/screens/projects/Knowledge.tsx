@@ -5,6 +5,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Markdown } from '../../components/Markdown';
 import { Button, TextArea } from '../../components/ui';
 import { bridge, cleanErr } from '../../lib/api';
+import { TopUpLink } from '../../components/BillingCta';
 
 // ——— Знания о проекте ———
 const DOC_ICON: [RegExp, ReactNode][] = [
@@ -131,7 +132,12 @@ export function KnowledgeView({ repo, name }: { repo: string; name: string }) {
             {lessons.length}
           </p>
         )}
-        {error && <p className="inline-error">{error}</p>}
+        {error && (
+          <p className="inline-error">
+            {error}
+            <TopUpLink error={error} place="action_error" />
+          </p>
+        )}
       </section>
 
       {editing ? (
