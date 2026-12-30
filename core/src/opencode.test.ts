@@ -9,6 +9,7 @@ import {
   opencodeArgs,
   opencodeConfig,
   opencodeModel,
+  opencodeServerModels,
   opencodeSteps,
   parseMajor,
   runOpencode,
@@ -259,4 +260,44 @@ test('runOpencode: ошибка событием при коде 0 — пров�
 
   const missing = await runOpencode(opts(path.join(code.dir, 'нет'), code.dir).o);
   assert.match(missing.error ?? '', /не запустился/);
+});
+
+/** Сервер opencode 2: провайдеры появляются через loadMs, как при медленном ответе консоли; закрытый stdin — выход. */
+function fakeServer(t: { after: (fn: () => void) => void }, loadMs: number) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pf-oc-serve-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const bin = path.join(dir, 'opencode');
+  fs.writeFileSync(
+    bin,
+    `#!${process.execPath}
+const http = require('node:http'), fs = require('node:fs');
+const loaded = Date.now() + ${loadMs};
+const auth = 'Basic ' + Buffer.from('opencode:' + process.env.OPENCODE_PASSWORD).toString('base64');
+const s = http.createServer((q, r) => {
+  if (q.headers.authorization !== auth) return r.writeHead(401).end();
+  const u = new URL(q.url, 'http://x'), ready = Date.now() >= loaded;
+  if (u.searchParams.get('location[directory]') !== ${JSON.stringify(dir)}) return r.writeHead(400).end();
+  const free = { providerID: 'opencode', id: 'free' };
+  const data = u.pathname === '/api/plugin' ? (ready ? [{ id: 'p' }] : []) : ready ? [{ providerID: 'opencode-go', id: 'glm' }, free] : [free];
+  r.end(JSON.stringify({ data }));
+}).listen(0, '127.0.0.1', () => console.log(JSON.stringify({ url: 'http://127.0.0.1:' + s.address().port })));
+process.stdin.on('end', () => { fs.writeFileSync(${JSON.stringify(path.join(dir, 'closed'))}, process.argv.slice(2).join(' ')); process.exit(0); }).resume();
+`,
+    { mode: 0o755 },
+  );
+  return { dir, bin };
+}
+
+test('opencodeServerModels: ждёт медленных провайдеров и закрывает свой сервер', unix, async (t) => {
+  const { dir, bin } = fakeServer(t, 700);
+  assert.deepEqual(await opencodeServerModels(bin, { cwd: dir, env: process.env }), ['opencode-go/glm', 'opencode/free']);
+  const closed = path.join(dir, 'closed');
+  for (let i = 0; i < 50 && !fs.existsSync(closed); i++) await new Promise((r) => setTimeout(r, 100));
+  assert.equal(fs.readFileSync(closed, 'utf8'), 'serve --stdio --port 0');
+});
+
+test('opencodeServerModels: провайдеры так и не загрузились — отдаёт то, что есть; сервер не поднялся — null', unix, async (t) => {
+  const slow = fakeServer(t, 60_000);
+  assert.deepEqual(await opencodeServerModels(slow.bin, { cwd: slow.dir, env: process.env, waitMs: 1500 }), ['opencode/free']);
+  assert.equal(await opencodeServerModels('/usr/bin/false', { cwd: slow.dir, env: process.env }), null);
 });

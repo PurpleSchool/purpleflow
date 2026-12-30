@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { stripAnsi } from '../agents/common.js';
-import { opencodeMajor } from '../agents/opencode.js';
+import { opencodeMajor, opencodeServerModels } from '../agents/opencode.js';
 import { detectTools, prependPath } from '../env.js';
 import { run } from '../proc.js';
 import type { Kernel } from '../kernel.js';
@@ -109,21 +109,17 @@ export async function listOpencodeModels(k: Kernel, dir?: string): Promise<strin
   if (hit && Date.now() - hit.at < 60_000) return hit.list;
   for (const [x, v] of modelsCache) if (Date.now() - v.at >= 60_000) modelsCache.delete(x);
   const env = { ...prependPath(k.opts.env, path.dirname(bin)), PWD: cwd };
-  // opencode 2 без --standalone поднял бы фоновый сервис и оставил его работать.
-  const list = opencodeMajor(bin, env)
-    .then((major) => run(bin, major >= 2 ? ['models', '--standalone'] : ['models'], { cwd, env, timeoutMs: 30_000 }))
-    .then((r) =>
-      r.code === 0
-        ? [
-            ...new Set(
-              stripAnsi(r.stdout)
-                .split('\n')
-                .map((l) => l.trim())
-                .filter((l) => /^[\w.-]+\/\S+$/.test(l)),
-            ),
-          ]
-        : [],
-    );
+  const list = opencodeMajor(bin, env).then(async (major) => {
+    const own = major >= 2 ? await opencodeServerModels(bin, { cwd, env }) : null;
+    if (own?.length) return own;
+    // opencode 2 без --standalone поднял бы фоновый сервис и оставил его работать.
+    const r = await run(bin, major >= 2 ? ['models', '--standalone'] : ['models'], { cwd, env, timeoutMs: 30_000 });
+    if (r.code !== 0) return [];
+    const lines = stripAnsi(r.stdout)
+      .split('\n')
+      .map((l) => l.trim());
+    return [...new Set(lines.filter((l) => /^[\w.-]+\/\S+$/.test(l)))];
+  });
   modelsCache.set(key, { at: Date.now(), list });
   list.catch(() => modelsCache.delete(key));
   return list;

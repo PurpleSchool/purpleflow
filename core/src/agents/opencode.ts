@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { run } from '../proc.js';
 import { StopSignal } from '../runtime.js';
 import { codexProxyBase } from './codex.js';
@@ -184,6 +185,73 @@ export function opencodeMajor(bin: string, env: NodeJS.ProcessEnv): Promise<numb
 export function parseMajor(text: string): number {
   const m = /(\d+)\.\d+\.\d+/.exec(text);
   return m ? Number(m[1]) : 1;
+}
+
+/** Сколько ждём, пока свой сервер opencode загрузит провайдеров. */
+const MODELS_WAIT_MS = 30_000;
+
+/**
+ * Модели opencode 2 со своего временного сервера — того же, что поднимает --standalone. Сама команда `opencode models`
+ * ждёт провайдеров не больше 5 секунд и печатает неполный список: пропадали модели, которые приходят по сети из консоли
+ * OpenCode (opencode-go, #103). Фоновый сервис не трогаем: он остался бы работать. Не вышло — null.
+ */
+export async function opencodeServerModels(
+  bin: string,
+  o: { cwd: string; env: NodeJS.ProcessEnv; waitMs?: number },
+): Promise<string[] | null> {
+  const password = randomBytes(24).toString('base64url');
+  const waitMs = o.waitMs ?? MODELS_WAIT_MS;
+  const signal = AbortSignal.timeout(waitMs);
+  let close = () => {};
+  const url = new Promise<string | null>((resolve) => {
+    void run(bin, ['serve', '--stdio', '--port', '0'], {
+      cwd: o.cwd,
+      env: { ...o.env, OPENCODE_PASSWORD: password },
+      // Запас сверх ожидания: сервер, который не закрылся сам, остановит таймаут.
+      timeoutMs: waitMs + 10_000,
+      group: 'opencode-models',
+      // Закрытый stdin для сервера — сигнал выйти.
+      onStdin: (stdin) => (close = () => stdin.end()),
+      onStdoutLine: (line) => {
+        try {
+          const ready = JSON.parse(line) as { url?: unknown };
+          if (typeof ready.url === 'string') resolve(ready.url);
+        } catch {
+          /* не строка готовности */
+        }
+      },
+    }).then(() => resolve(null));
+    signal.addEventListener('abort', () => resolve(null));
+  });
+  try {
+    const base = await url;
+    if (!base) return null;
+    const headers = { Authorization: `Basic ${Buffer.from(`opencode:${password}`).toString('base64')}` };
+    const read = async (route: string, by?: AbortSignal): Promise<Record<string, unknown>[]> => {
+      const at = new URL(route, base);
+      at.searchParams.set('location[directory]', o.cwd);
+      const res = await fetch(at, { headers, signal: by });
+      if (!res.ok) throw new Error(`${route}: HTTP ${res.status}`);
+      const { data } = (await res.json()) as { data?: unknown };
+      return Array.isArray(data) ? data : [];
+    };
+    // Список плагинов пуст, пока провайдеры не загрузились. Не дождались — отдаём то, что есть.
+    const loaded = async () => {
+      try {
+        return (await read('/api/plugin', signal)).length > 0;
+      } catch (e) {
+        if (signal.aborted) return true;
+        throw e;
+      }
+    };
+    while (!(await loaded()) && !signal.aborted) await new Promise((r) => setTimeout(r, 100));
+    const models = await read('/api/model', AbortSignal.timeout(5_000));
+    return [...new Set(models.map((m) => `${String(m.providerID)}/${String(m.id)}`))].sort((a, b) => a.localeCompare(b));
+  } catch {
+    return null;
+  } finally {
+    close();
+  }
 }
 
 /** Имена инструментов opencode → привычные по claude, чтобы чат показывал их так же. */
