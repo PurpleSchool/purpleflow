@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Locator } from '@playwright/test';
 import { launch, makeSandbox, openRepoProject, pickInPage, quit } from './harness';
 
 /** Открыть панель слева вкладкой над ней (повторное нажатие закрыло бы её). */
@@ -363,6 +363,21 @@ test('дизайн: агент правит макет через MCP — фай
   }
 });
 
+/** Меню видно целиком: в каждом углу и в середине сверху лежит оно само, а не край секции или панели (#101). */
+async function expectWhole(menu: Locator) {
+  await expect(menu).toBeVisible();
+  await expect
+    .poll(() =>
+      menu.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const at = (x: number, y: number) => el.contains(document.elementFromPoint(x, y));
+        const [l, t, rt, b] = [r.left + 14, r.top + 14, r.right - 14, r.bottom - 14];
+        return r.height > 60 && [at(l, t), at(rt, t), at(l, b), at(rt, b), at((l + rt) / 2, (t + b) / 2)].every(Boolean);
+      }),
+    )
+    .toBe(true);
+}
+
 test('дизайн: «Система» — токены, тёмная тема, привязка полей к токенам, переименование, стиль текста', async () => {
   const box = makeSandbox();
   const file = path.join(box.repo, 'ds.pen');
@@ -435,6 +450,22 @@ test('дизайн: «Система» — токены, тёмная тема, 
     await inspector.getByRole('button', { name: 'Тема' }).click();
     await page.getByRole('option', { name: 'Тема: тёмная' }).click();
     await expect.poll(async () => (await card()).theme).toEqual({ mode: 'dark' });
+
+    // Меню свойств не обрезаются секцией и краем панели: выбор токена, вид заливки, вид эффекта.
+    const picker = page.getByRole('listbox', { name: 'Токены' });
+    await inspector.locator('.insp-token-chip').click();
+    await expectWhole(picker);
+    await inspector.locator('.insp-token-chip').click();
+    await expect(picker).toHaveCount(0);
+    await inspector.getByRole('button', { name: 'Токен: gap' }).click();
+    await expectWhole(picker);
+    await inspector.getByRole('button', { name: 'Токен: gap' }).click();
+    for (const name of ['Ещё заливка', 'Добавить эффект']) {
+      await inspector.getByRole('button', { name }).click();
+      await expectWhole(page.getByRole('menu'));
+      await inspector.getByRole('button', { name }).click();
+      await expect(page.getByRole('menu')).toHaveCount(0);
+    }
 
     // Отступ — в новый токен из его значения; переименовать токен — ссылки следом.
     await inspector.getByRole('button', { name: 'Токен: gap' }).click();

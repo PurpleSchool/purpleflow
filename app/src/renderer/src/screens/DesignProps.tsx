@@ -31,6 +31,7 @@ import {
 import type { PenNode } from '@purpleflow/design';
 import { Button } from '../components/ui';
 import { useOutside } from '../components/Dropdown';
+import { InspPopup } from './DesignBind';
 import { ColorField, NumField, Segmented } from './DesignInspector';
 
 type Props = Record<string, unknown>;
@@ -444,7 +445,8 @@ export function AddPaint({
 }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
-  useOutside(open, [box], () => setOpen(false));
+  const popup = useRef<HTMLDivElement>(null);
+  useOutside(open, [box, popup], () => setOpen(false));
   const what = prop === 'fill' ? 'заливка' : 'обводка';
   return (
     <div className="insp-add-menu" ref={box}>
@@ -459,7 +461,7 @@ export function AddPaint({
         <Plus size={14} />
       </button>
       {open && (
-        <div className="insp-picker insp-menu" role="menu">
+        <InspPopup anchor={box} popup={popup} minWidth={180} className="insp-menu" role="menu" label={`Ещё ${what}`}>
           {(
             [
               ['color', 'Цвет'],
@@ -480,7 +482,7 @@ export function AddPaint({
               {name}
             </button>
           ))}
-        </div>
+        </InspPopup>
       )}
     </div>
   );
@@ -604,7 +606,8 @@ export function EffectList({ node, disabled, set }: { node: PenNode; disabled: b
 export function AddEffect({ node, disabled, set }: { node: PenNode; disabled: boolean; set: (p: Props) => void }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
-  useOutside(open, [box], () => setOpen(false));
+  const popup = useRef<HTMLDivElement>(null);
+  useOutside(open, [box, popup], () => setOpen(false));
   return (
     <div className="insp-add-menu" ref={box}>
       <button
@@ -618,7 +621,7 @@ export function AddEffect({ node, disabled, set }: { node: PenNode; disabled: bo
         <Plus size={14} />
       </button>
       {open && (
-        <div className="insp-picker insp-menu" role="menu">
+        <InspPopup anchor={box} popup={popup} minWidth={180} className="insp-menu" role="menu" label="Добавить эффект">
           {EFFECT_KINDS.map((k) => (
             <button
               key={k.label}
@@ -633,7 +636,7 @@ export function AddEffect({ node, disabled, set }: { node: PenNode; disabled: bo
               {k.label}
             </button>
           ))}
-        </div>
+        </InspPopup>
       )}
     </div>
   );

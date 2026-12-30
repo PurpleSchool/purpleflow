@@ -1,9 +1,10 @@
 // Привязка поля свойств к токену дизайн-системы: ◇ у поля — выбрать токен или сделать его из значения;
 // привязанное поле показывает токен вместо числа. Отвязать — значение остаётся, связь пропадает.
-import { useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import { Diamond, Plus, Unlink } from 'lucide-react';
 import type { PenNode } from '@purpleflow/design';
-import { useOutside } from '../components/Dropdown';
+import { useOutside, usePopover } from '../components/Dropdown';
 import { cleanName, tokenValue, typeForProp, type Token } from '../lib/designTokens';
 
 export interface BindApi {
@@ -29,10 +30,43 @@ const BASE: Record<string, string> = {
   letterSpacing: 'tracking',
 };
 
+/**
+ * Меню у поля свойств — в прокручиваемой панели, а не внутри секции: секция прячет лишнее (так она плавно раскрывается)
+ * и обрезала бы меню. Место снизу или сверху и край панели считает usePopover.
+ */
+export function InspPopup({
+  anchor,
+  popup,
+  minWidth,
+  className = '',
+  role,
+  label,
+  children,
+}: {
+  anchor: RefObject<HTMLElement | null>;
+  /** Само меню — для useOutside: в DOM оно вне поля. */
+  popup: RefObject<HTMLDivElement | null>;
+  minWidth: number;
+  className?: string;
+  role: 'listbox' | 'menu';
+  label: string;
+  children: ReactNode;
+}) {
+  const pop = usePopover(true, anchor, minWidth);
+  if (!pop.container) return null;
+  return createPortal(
+    <div className={`insp-picker ${className}`} style={pop.style} ref={popup} role={role} aria-label={label}>
+      {children}
+    </div>,
+    pop.container,
+  );
+}
+
 export function Bind({ node, prop, api, children }: { node: PenNode; prop: string; api?: BindApi; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
-  useOutside(open, [box], () => setOpen(false));
+  const popup = useRef<HTMLDivElement>(null);
+  useOutside(open, [box, popup], () => setOpen(false));
   if (!api) return <>{children}</>;
   const bound = node.$.vars?.[prop];
   const type = typeForProp(prop);
@@ -76,7 +110,11 @@ export function Bind({ node, prop, api, children }: { node: PenNode; prop: strin
           </button>
         </>
       )}
-      {open && <Picker prop={prop} api={api} current={bound} onDone={() => setOpen(false)} />}
+      {open && (
+        <InspPopup anchor={box} popup={popup} minWidth={220} role="listbox" label="Токены">
+          <Picker prop={prop} api={api} current={bound} onDone={() => setOpen(false)} />
+        </InspPopup>
+      )}
     </div>
   );
 }
@@ -87,7 +125,7 @@ function Picker({ prop, api, current, onDone }: { prop: string; api: BindApi; cu
   const [name, setName] = useState<string | null>(null);
   const list = api.tokens.filter((t) => t.type === type && t.name.toLowerCase().includes(q.toLowerCase()));
   return (
-    <div className="insp-picker" role="listbox" aria-label="Токены">
+    <>
       <input
         className="insp-picker-search"
         autoFocus
@@ -142,6 +180,6 @@ function Picker({ prop, api, current, onDone }: { prop: string; api: BindApi; cu
             }}
           />
         ))}
-    </div>
+    </>
   );
 }
