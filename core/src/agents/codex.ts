@@ -11,6 +11,7 @@ import {
   defined,
   emptyUsage,
   explainFailure,
+  cut,
   plainOutput,
   type AgentResult,
   type AgentRunOptions,
@@ -133,10 +134,12 @@ export function codexArgs(
 }
 
 const firstLine = (v: unknown, max = 160) =>
-  String(v ?? '')
-    .trim()
-    .split('\n')[0]
-    .slice(0, max);
+  cut(
+    String(v ?? '')
+      .trim()
+      .split('\n')[0],
+    max,
+  );
 
 /** Текст результата MCP-вызова codex: content — блоки, как в MCP. */
 function mcpResultText(r: unknown): string {
@@ -181,7 +184,7 @@ export function codexItemSteps(item: Record<string, unknown>, done: boolean): Ag
       const args = (item.arguments ?? {}) as Record<string, unknown>;
       const main = Object.values(args).find((v) => typeof v === 'string' && v.trim());
       const text = `${toolName(`mcp__${String(item.server ?? '?')}__${String(item.tool ?? '?')}`)}${main ? ` ${firstLine(main)}` : ''}`;
-      const detail = Object.keys(args).length ? JSON.stringify(args, null, 2).slice(0, 3000) : undefined;
+      const detail = Object.keys(args).length ? cut(JSON.stringify(args, null, 2), 3000) : undefined;
       const err = (item.error as { message?: string } | null | undefined)?.message;
       const res = result(!err && !failed, err ?? mcpResultText(item.result));
       // codex exec не может спросить человека и отказывает: «MCP tool call requires approval, but approval policy is never».

@@ -1,5 +1,6 @@
 // Вызовы инструментов claude в виде, понятном человеку: строка для чата, подробности, план и вопросы агента.
 import type { ChatQuestion, ChatTodo } from '../types.js';
+import { clipText, cut } from './common.js';
 
 type Input = Record<string, unknown>;
 
@@ -20,11 +21,7 @@ const MAIN_ARG = [
 
 const SUBAGENT = new Set(['Task', 'Agent']);
 
-const firstLine = (v: unknown, max = 160) => String(v).trim().split('\n')[0].slice(0, max);
-
-function clipText(s: string, max: number): string {
-  return s.length > max ? `${s.slice(0, max)}\n… (+${s.length - max})` : s;
-}
+const firstLine = (v: unknown, max = 160) => cut(String(v).trim().split('\n')[0], max);
 
 function lines(s: unknown, max: number): string[] {
   return String(s ?? '')

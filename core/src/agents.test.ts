@@ -17,7 +17,16 @@ import {
 } from './agents/claude.js';
 import { codexArgs, codexItemSteps, codexMinFor, codexProxyBase, runCodex, versionBelow, type CodexOptions } from './agents/codex.js';
 import { questionsOf, todosOf, toolName, toolView } from './agents/tools.js';
-import { addUsage, clip, emptyUsage, explainError, explainFailure, type AgentRunOptions, type AgentStep } from './agents/common.js';
+import {
+  addUsage,
+  clip,
+  emptyUsage,
+  explainError,
+  explainFailure,
+  plainOutput,
+  type AgentRunOptions,
+  type AgentStep,
+} from './agents/common.js';
 import { killGroup } from './proc.js';
 
 const unix = { skip: process.platform === 'win32' };
@@ -504,6 +513,28 @@ test('claudeNotice: окружение сессии, заполнение кон
       { kind: 'meta', context: 8869 },
     ],
   );
+});
+
+test('toolView: подробности не разрывают эмодзи на границе', () => {
+  const detail = (prompt: string) => toolView('Task', { prompt }).detail;
+  const before = 'a'.repeat(2999);
+  assert.equal(detail(`${before}😀b`), `${before}\n… (+3)`);
+  assert.equal(detail(`${before}😀${'b'.repeat(6000)}`), `${before}\n… (+6002)`);
+  const fits = `${'a'.repeat(2998)}😀`;
+  assert.equal(detail(`${fits}b`), `${fits}\n… (+1)`);
+  assert.equal(detail(fits), fits);
+  assert.equal(detail('короткий 😀'), 'короткий 😀');
+  assert.equal(detail('x'.repeat(3001)), `${'x'.repeat(3000)}\n… (+1)`);
+  assert.equal(detail('x'.repeat(9000)), `${'x'.repeat(3000)}\n… (+6000)`);
+});
+
+test('строка вызова и вывод инструмента не разрывают эмодзи на границе', () => {
+  assert.equal(toolView('Bash', { command: `${'a'.repeat(159)}😀b` }).text, `Bash ${'a'.repeat(159)}`);
+  assert.equal(toolView('Bash', { command: `${'a'.repeat(158)}😀b` }).text, `Bash ${'a'.repeat(158)}😀`);
+  // Пробелы — чтобы строку не приняли за base64.
+  const before = 'ab '.repeat(666) + 'a';
+  assert.equal(plainOutput(`${before}😀b`), `${before}😀b`.slice(0, 1999) + '\n… (+3)');
+  assert.equal(plainOutput(`${before.slice(1)}😀b`), `${before.slice(1)}😀\n… (+1)`);
 });
 
 test('toolView: строки вызовов, подробности, план и вопросы', () => {

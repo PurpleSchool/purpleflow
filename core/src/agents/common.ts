@@ -162,9 +162,25 @@ export const c = {
 /** xterm требует \r\n. */
 export const crlf = (s: string) => s.replace(/\r?\n/g, '\r\n');
 
+/** Первые max символов, но не посреди эмодзи: половина пары показалась бы сломанным знаком. */
+export function cut(s: string, max: number): string {
+  if (s.length <= max) return s;
+  const last = s.charCodeAt(max - 1);
+  const next = s.charCodeAt(max);
+  const split = last >= 0xd800 && last <= 0xdbff && next >= 0xdc00 && next <= 0xdfff;
+  return s.slice(0, split ? max - 1 : max);
+}
+
+/** Обрезанный текст с числом отброшенных символов; влез целиком — без пометки. */
+export function clipText(s: string, max: number): string {
+  const head = cut(s, max);
+  return head.length < s.length ? `${head}\n… (+${s.length - head.length})` : s;
+}
+
 export function clip(s: string, max = 600): string {
   const t = s.trim();
-  return t.length > max ? t.slice(0, max) + c.dim(` … (+${t.length - max})`) : t;
+  const head = cut(t, max);
+  return head.length < t.length ? head + c.dim(` … (+${t.length - head.length})`) : t;
 }
 
 /** Агентское окружение: без маркера родительской сессии Claude Code, из-за которого вложенный запуск ведёт себя иначе. */
@@ -250,7 +266,7 @@ export function plainOutput(s: string, max = 2000): string {
     .filter((l) => !/^[A-Za-z0-9+/=]{200,}$/.test(l.trim()))
     .join('\n')
     .trim();
-  return t.length > max ? `${t.slice(0, max)}\n… (+${t.length - max})` : t;
+  return clipText(t, max);
 }
 
 /** Шаг без пустых полей: в файле чата и в сравнениях не остаётся undefined. */
