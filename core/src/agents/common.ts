@@ -203,13 +203,33 @@ const failure = (kind: FailureKind, error: string): Failure => ({ kind, error })
 export const explainError = (agent: string, raw: string, auth: 'proxy' | 'login' | 'env' = 'proxy'): string =>
   explainFailure(agent, raw, auth).error;
 
+export function requestTooLarge(agent: string, raw: string): Failure | undefined {
+  const status = /\b(?:http(?:\/\d+(?:\.\d+)?)?|status(?:[ _]?code)?)["']?[ \t]*[:=]?[ \t]*["']?413\b/i;
+  const standalone = /^[ \t]*(?:error:[ \t]*)?413(?: content too large)?[ \t]*$/im;
+  if (status.test(raw) || standalone.test(raw) || /\b(?:payload too large|request entity too large|request_too_large)\b/i.test(raw))
+    return failure(
+      'agent_limit',
+      `${agent}: История чата и вложения слишком большие для одного запроса. Создайте новый чат и кратко опишите в нём, что уже сделано`,
+    );
+}
+
+/** Советы codex exec resume могут идти сразу за причиной сбоя в той же строке. */
+export function stripCodexHints(raw: string): string {
+  const hint =
+    /[ \t]*(?:-[ \t]*)?\bTo (?:review requests yourself, run this turn from the TUI\.|change the thread['’]s saved reviewer, pass\b.*|disable approval prompts for this and future turns, pass\b.*)/gi;
+  const cleaned = raw.replace(hint, '');
+  return cleaned === raw ? raw : cleaned.trim();
+}
+
 /** То же с причиной: её определяет та же ветка, что выбрала сообщение. */
 export function explainFailure(agent: string, raw: string, auth: 'proxy' | 'login' | 'env' = 'proxy'): Failure {
+  raw = stripAnsi(raw);
+  if (agent === 'codex') raw = stripCodexHints(raw);
+  const limit = requestTooLarge(agent, raw);
+  if (limit) return limit;
   // Пробный баланс PurpleSchool: прокси объясняет сам, какая модель доступна и где оформить подписку.
   const trial = /Модель «[^»]+» недоступна на пробном балансе[^"\n]*/.exec(raw);
   if (trial) return failure('trial', `${agent}: ${trial[0].replace(/\\n/g, ' ').trim()}`);
-  // Цвета терминала в сообщении — мусор вида «[91m».
-  raw = stripAnsi(raw);
   const t = raw.toLowerCase();
   if (
     /invalid api key|invalid x-api-key|authentication_error|unauthorized|\b401\b|not logged in|please run \/login|login required/.test(t)

@@ -940,3 +940,62 @@ test('claude: размер картинки по заголовку — PNG, GIF
   assert.deepEqual(imageSize(webp), { w: 2000, h: 100 });
   assert.equal(imageSize(Buffer.from('просто текст')), null);
 });
+
+const codexHints = [
+  '- To review requests yourself, run this turn from the TUI.',
+  "- To change the thread's saved reviewer, pass `--approvals-reviewer auto-review` to `codex exec resume`.",
+  '- To disable approval prompts for this and future turns, pass `--config approval_policy="never"` to `codex exec resume`.',
+].join('\r\n');
+const tooLargeMessage =
+  'codex: История чата и вложения слишком большие для одного запроса. Создайте новый чат и кратко опишите в нём, что уже сделано';
+
+test('explainFailure: размер запроса по статусу HTTP и ответам прокси', () => {
+  for (const raw of [
+    '413',
+    '413 Content Too Large',
+    'Error: 413',
+    `413 ${codexHints}`,
+    'unexpected status 413',
+    'HTTP/1.1 413',
+    'Payload Too Large',
+    'request entity too large',
+    '{"code":"request_too_large"}',
+  ]) {
+    assert.deepEqual(explainFailure('codex', raw), { kind: 'agent_limit', error: tooLargeMessage });
+  }
+  for (const raw of ['4130', 'failed at line 413', 'unexpected status 4130', 'approval request failed']) {
+    assert.deepEqual(explainFailure('codex', raw), { kind: 'other', error: `codex: ${raw}` });
+  }
+});
+
+test('codexItemSteps: завершённая ошибка объясняет 413 и скрывает только советы CLI', () => {
+  const steps = (message: string) => codexItemSteps({ type: 'error', message }, true);
+  assert.deepEqual(steps(`Error: 413 ${codexHints}`), [{ kind: 'notice', level: 'warn', text: tooLargeMessage }]);
+  assert.deepEqual(steps(codexHints.replace("thread's", 'thread’s')), []);
+  const message = 'Invalid configuration. To continue, pass a valid approval_policy.';
+  assert.deepEqual(steps(`${message}\n${codexHints}`), [{ kind: 'notice', level: 'warn', text: `codex: ${message}` }]);
+  assert.deepEqual(explainFailure('codex', message), { kind: 'other', error: `codex: ${message}` });
+});
+
+test('explainFailure: советы Codex не вытесняют ошибку и не заменяют её', () => {
+  assert.deepEqual(explainFailure('codex', 'approval request failed\r\n' + codexHints), {
+    kind: 'other',
+    error: 'codex: approval request failed',
+  });
+  assert.deepEqual(explainFailure('codex', codexHints), {
+    kind: 'agent_exit',
+    error: 'codex: завершился с ошибкой без сообщения',
+  });
+});
+
+test('runCodex: при 413 уведомление и итог объясняют лимит без советов CLI', unix, async (t) => {
+  const cli = fakeCli(t, [{ type: 'error', message: 'unexpected status 413 Payload Too Large' }], {
+    code: 1,
+    stderr: codexHints.replaceAll('`', '\\`'),
+  });
+  const { opts, steps } = codexOpts(cli.bin, cli.dir);
+  const result = await runCodex(opts);
+  assert.deepEqual(steps, [{ kind: 'notice', level: 'warn', key: 'retry', text: tooLargeMessage }]);
+  assert.equal(result.kind, 'agent_limit');
+  assert.equal(result.error, tooLargeMessage);
+});

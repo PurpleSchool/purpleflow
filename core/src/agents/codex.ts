@@ -13,6 +13,9 @@ import {
   explainFailure,
   cut,
   plainOutput,
+  requestTooLarge,
+  stripAnsi,
+  stripCodexHints,
   type AgentResult,
   type AgentRunOptions,
   type AgentStep,
@@ -148,6 +151,13 @@ function mcpResultText(r: unknown): string {
   return content.map((b) => (b && typeof b === 'object' && 'text' in b ? String((b as { text: unknown }).text) : '')).join('\n');
 }
 
+function codexNotice(message: string): string | undefined {
+  const plain = stripAnsi(message);
+  const cleaned = stripCodexHints(plain);
+  if (!cleaned) return;
+  return requestTooLarge('codex', cleaned)?.error ?? `codex: ${cleaned === plain ? message : cleaned}`;
+}
+
 /**
  * Шаги чата по элементу codex exec --json. Вызов приходит в started и ещё раз в completed —
  * чат обновляет его по id, итог (tool_result) — только в completed.
@@ -203,8 +213,10 @@ export function codexItemSteps(item: Record<string, unknown>, done: boolean): Ag
       if (cur && !done) cur.status = 'in_progress';
       return items.length ? [{ kind: 'todos', items }] : [];
     }
-    case 'error':
-      return done && item.message ? [{ kind: 'notice', level: 'warn', text: `codex: ${String(item.message)}` }] : [];
+    case 'error': {
+      const text = done && item.message ? codexNotice(String(item.message)) : undefined;
+      return text ? [{ kind: 'notice', level: 'warn', text }] : [];
+    }
   }
   return [];
 }
@@ -293,7 +305,10 @@ export async function runCodex(o: CodexOptions): Promise<AgentResult> {
           errors.push(String(ev.message ?? 'ошибка'));
           out(c.coral(String(ev.message ?? '')) + '\n');
           // Чаще всего это переподключение к модели — ход ещё может закончиться ответом.
-          if (ev.message) o.onStep?.({ kind: 'notice', level: 'warn', key: 'retry', text: `codex: ${String(ev.message)}` });
+          if (ev.message) {
+            const text = codexNotice(String(ev.message));
+            if (text) o.onStep?.({ kind: 'notice', level: 'warn', key: 'retry', text });
+          }
           break;
       }
     },
