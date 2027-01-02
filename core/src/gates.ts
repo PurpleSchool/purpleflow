@@ -4,6 +4,7 @@ import { c } from './agents/common.js';
 import type { Kernel } from './kernel.js';
 import { killGroup } from './proc.js';
 import { acceptTarget } from './route.js';
+import { refreshAgents } from './services/agents.js';
 import { stopPreview } from './services/preview.js';
 import { getChangeDocs } from './services/runs.js';
 import { STAGE_TITLES, isGate } from './stage-info.js';
@@ -84,6 +85,8 @@ async function applyDecision(
     await killGroup(id);
     r = loadWaitingGate();
   }
+  // Прогон стоял или просит ещё попытку — человек мог перед этим сменить агента или модель в настройках.
+  if (by === 'human' && decision !== 'cancel' && (r.status === 'stopped' || gate === 'limit')) refreshAgents(k, r);
   r.gates.push({
     gate,
     at: new Date().toISOString(),

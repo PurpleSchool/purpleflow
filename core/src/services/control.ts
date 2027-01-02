@@ -6,6 +6,7 @@ import { MODE_LIMIT } from '../modes.js';
 import { availableActions, replansLeft } from '../route.js';
 import { isGate, STAGE_TITLES } from '../stage-info.js';
 import type { ControlAction, RunFile } from '../types.js';
+import { refreshAgents } from './agents.js';
 import { stopPreview } from './preview.js';
 import { diffBase, envFilesOf } from './workspace.js';
 import { repoSlots, slotPath } from './repos.js';
@@ -60,6 +61,7 @@ export async function control(k: Kernel, id: string, action: ControlAction) {
   }
   r.message = undefined;
   r.mergeOnly = undefined;
+  refreshAgents(k, r);
 
   if (action.kind === 'restart') {
     r.next = 'implement';

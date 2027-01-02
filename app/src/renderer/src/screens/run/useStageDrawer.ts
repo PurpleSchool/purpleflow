@@ -3,6 +3,9 @@ import { useEffect, useRef, useState } from 'react';
 import { isGate } from '../../lib/bars';
 import { runStages } from '../../lib/stages';
 
+/** Стадии, в деталях которых показан план: его можно развернуть на всё окно. */
+export const isPlanStage = (s: StageId | null) => s === 'plan' || s === 'gate1';
+
 /**
  * Панель деталей стадии справа от таймлайна: какая стадия открыта, какая попытка выбрана, анимация закрытия
  * и клавиатура — Esc закрывает, ↑/↓ — соседняя стадия, ←/→ — попытки.
@@ -15,10 +18,13 @@ export function useStageDrawer(run: RunFile | undefined, onAccept: () => void) {
   const [attemptNo, setAttemptNo] = useState<number | null>(null);
   /** Идёт обратная анимация: детали гаснут, гант разворачивается — потом панель размонтируется. */
   const [closing, setClosing] = useState(false);
+  /** План читают на всё окно: шапка, менеджер и таймлайн спрятаны, панель решения остаётся. */
+  const [reading, setReading] = useState(false);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const close = () => {
     if (!drawer || closing) return;
+    setReading(false);
     setClosing(true);
     closeTimer.current = setTimeout(() => {
       setDrawer(null);
@@ -35,6 +41,7 @@ export function useStageDrawer(run: RunFile | undefined, onAccept: () => void) {
   const open = (s: StageId) => {
     if (closeTimer.current) clearTimeout(closeTimer.current);
     setClosing(false);
+    if (!isPlanStage(s)) setReading(false);
     if (s === 'gate2') {
       setDrawer(null);
       onAccept();
@@ -47,6 +54,7 @@ export function useStageDrawer(run: RunFile | undefined, onAccept: () => void) {
   /** Сразу убрать панель, без анимации: переход на другую вкладку. */
   const reset = () => {
     setDrawer(null);
+    setReading(false);
     setClosing(false);
     setAttemptNo(null);
   };
@@ -62,7 +70,9 @@ export function useStageDrawer(run: RunFile | undefined, onAccept: () => void) {
       if (el.closest('input, textarea, [contenteditable], .monaco-editor') || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === 'Escape' && drawer) {
         e.preventDefault();
-        close();
+        // Первый Esc выходит из чтения, второй сворачивает детали.
+        if (reading) setReading(false);
+        else close();
         return;
       }
       if (!drawer) return;
@@ -84,7 +94,7 @@ export function useStageDrawer(run: RunFile | undefined, onAccept: () => void) {
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  return { drawer, closing, open, close, reset, tries, attempt, attemptIdx, setAttemptNo };
+  return { drawer, closing, open, close, reset, tries, attempt, attemptIdx, setAttemptNo, reading, setReading };
 }
 
 export type StageDrawerState = ReturnType<typeof useStageDrawer>;

@@ -10,7 +10,7 @@ import { run as runProc } from '../proc.js';
 import { availableActions, replansLeft } from '../route.js';
 import { isGate, STAGE_TITLES } from '../stage-info.js';
 import type { CommandAction, ManagerAction, ManagerMessage, RunFile } from '../types.js';
-import { service } from './agents.js';
+import { runAgents, service } from './agents.js';
 import { attachmentsDir, imageDataUrl, writeFiles } from './attachments.js';
 import { control } from './control.js';
 import { relatedBlock, relatedRepos } from './projects.js';
@@ -274,6 +274,10 @@ export async function managerSnapshot(k: Kernel, run: RunFile): Promise<string> 
     `Режим: ${run.mode}${run.autopilot ? ', автопилот' : ''}. Статус: ${STATUS[run.status]}. Сейчас: ${STAGE_TITLES[run.next]}.${run.message ? ` Сообщение: ${run.message}` : ''}`,
   );
   out.push(`Попытки реализации: ${run.implAttemptsUsed} из ${run.implAttemptsLimit}. Возвратов к плану осталось: ${replansLeft(run)}.`);
+
+  const roles = (x: Pick<RunFile, 'agents' | 'models'>) =>
+    `планировщик ${x.agents.planner} (${x.models.planner || 'модель по умолчанию'}), исполнитель ${x.agents.executor} (${x.models.executor || 'модель по умолчанию'}), ревьюер ${x.agents.reviewer} (${x.models.reviewer || 'модель по умолчанию'})`;
+  out.push(`Агенты прогона: ${roles(run)}.\nСейчас в настройках: ${roles(runAgents(k.opts.getSettings()))}.`);
 
   const stages = run.attempts.filter((a) => !isGate(a.stage) || a.status !== 'running').slice(-25);
   out.push(

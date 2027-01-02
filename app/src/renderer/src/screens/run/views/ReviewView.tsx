@@ -25,6 +25,8 @@ export function ReviewView({
   );
   if (!r) return <Empty icon={<Sparkles />} title="Ревью ещё не было" />;
   const code = run.mode === 'review';
+  // Итог даёт только завершённая попытка ревью: она и знает, какой агент его написал.
+  const by = run.attempts.filter((a) => a.stage === 'review' && a.status === 'done')[idx];
   return (
     <div className="scroll">
       <div className="review">
@@ -55,7 +57,7 @@ export function ReviewView({
             </p>
           </div>
           <span className="muted mono">
-            {run.agents.reviewer} · {run.models.reviewer || 'по умолчанию'}
+            {by?.agent ?? run.agents.reviewer} · {(by?.agent ? by.model : run.models.reviewer) || 'по умолчанию'}
           </span>
         </div>
         <PlanCoverageList plan={r.plan} picked={picked} onPicked={onPicked} />

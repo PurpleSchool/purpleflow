@@ -1029,6 +1029,67 @@ test('реализация на opencode: следующая попытка пр
   assert.deepEqual([run.executorSession, run.executorSessionAgent], [calls[2].sessionId, 'claude']);
 });
 
+test('лимит агента: сменили агента и модель в настройках — «Продолжить» повторяет стадию на новых (#104)', unix, async (t) => {
+  const calls: (AgentRunOptions & { resumeSession?: string })[] = [];
+  const { core, k, save, settings, until } = setup(t, (o) => {
+    calls.push(o);
+    return o.model === 'glm'
+      ? { ok: false, text: '', kind: 'rate_limit' as const, error: 'Лимит исчерпан', usage: emptyUsage() }
+      : okReply('Сделано');
+  });
+  const run = save({
+    status: 'stopped',
+    agents: { planner: 'claude', executor: 'opencode', reviewer: 'claude' },
+    models: { planner: '', executor: 'glm', reviewer: '' },
+    efforts: { executor: 'high' },
+    executorSession: 'ses_1',
+    executorSessionAgent: 'opencode',
+    implAttemptsUsed: 0,
+  });
+  settings.enabledAgents = ['claude', 'opencode'];
+  settings.agents = { ...settings.agents, executor: 'opencode' };
+  settings.models = { ...settings.models, executor: 'glm' };
+  await core.dispatch({ type: 'run.resume', runId: run.id });
+  const failed = await until(run.id, (r) => r.status === 'stopped' && r.attempts.some((a) => a.status === 'failed'));
+  assert.deepEqual([failed.attempts[0].agent, failed.attempts[0].model], ['opencode', 'glm']);
+  await halt(k, run.id);
+
+  settings.agents = { ...settings.agents, executor: 'claude' };
+  settings.models = { ...settings.models, executor: 'sonnet' };
+  await core.dispatch({ type: 'run.resume', runId: run.id });
+  const done = await until(run.id, (r) => r.attempts.filter((a) => a.stage === 'implement').at(-1)?.status === 'done');
+  const second = done.attempts.filter((a) => a.stage === 'implement').at(-1)!;
+  assert.deepEqual([second.agent, second.model], ['claude', 'sonnet']);
+  assert.equal(done.agents.executor, 'claude');
+  assert.equal(done.efforts, undefined, 'уровень рассуждений — тоже из настроек');
+  const call = calls.find((x) => x.model === 'sonnet')!;
+  assert.equal(call.resume, undefined, 'сессия opencode чужая — начинаем свою');
+  assert.match(k.store.readLog(run.id, 64 * 1024), /исполнитель: opencode · glm → claude · sonnet/);
+  await core.dispatch({ type: 'run.stop', runId: run.id });
+  await until(run.id, (r) => r.status !== 'running');
+});
+
+test('смена агента в настройках: «Переделать» и «Ещё попытка» её берут, принятие плана идущего прогона — нет', unix, async (t) => {
+  const { core, k, save, settings } = setup(t);
+  k.engine.drive = async () => {};
+  settings.models = { ...settings.models, executor: 'new' };
+  const old = { planner: '', executor: 'old', reviewer: '' };
+  const model = (id: string) => k.store.load(id)!.models.executor;
+  const implement = { stage: 'implement', attempt: 1, startedAt: '2026-01-01T00:00:00Z', status: 'failed' } as never;
+
+  const redo = save({ status: 'stopped', models: old, attempts: [implement] });
+  await core.dispatch({ type: 'run.control', runId: redo.id, action: { kind: 'restart', text: 'продолжай' } });
+  assert.equal(model(redo.id), 'new');
+
+  const limit = save({ status: 'waiting', next: 'limit', models: old });
+  await core.dispatch({ type: 'gate.approve', runId: limit.id });
+  assert.equal(model(limit.id), 'new');
+
+  const plan = save({ status: 'waiting', next: 'gate1', mode: 'task', models: old });
+  await core.dispatch({ type: 'gate.approve', runId: plan.id });
+  assert.equal(model(plan.id), 'old');
+});
+
 test('ревью: второй ревьюер делит замечания на блокирующие, заметки и отклонённые', unix, async (t) => {
   const { k, repo, save } = setup(t, (o) => {
     if (/второй, независимый ревьюер/.test(o.prompt))

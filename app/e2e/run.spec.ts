@@ -224,9 +224,48 @@ test('улучшение замечания к пункту плана сохр�
   await expect(page.locator('.gatebar').getByText('Утверждение плана', { exact: true })).toBeVisible();
 });
 
+test('план разворачивается на всё окно: замечания и решение на месте, Esc возвращает таймлайн', async () => {
+  const { page } = l;
+  await startRun(page, 'Задача', 'Добавь умножение в калькулятор');
+  await accept(page, /^Принять план/).waitFor();
+  const body = page.locator('.drawer-body');
+  await expect(body.locator('.doc').first()).toBeVisible();
+  // Панель деталей выезжает с анимацией — мерим, когда она доехала.
+  await page.waitForTimeout(900);
+  const shot = async (name: string) => {
+    if (process.env.PURPLEFLOW_SHOTS) await page.screenshot({ path: test.info().outputPath(name), animations: 'disabled' });
+  };
+  await shot('plan-before.png');
+  const before = (await body.boundingBox())!;
+  await page.getByRole('button', { name: 'Развернуть', exact: true }).click();
+  await expect(page.locator('.run-head')).toBeHidden();
+  await expect(page.locator('.manager')).toBeHidden();
+  await expect.poll(async () => (await body.boundingBox())!.height).toBeGreaterThan(before.height + 100);
+  expect((await body.boundingBox())!.width).toBeGreaterThan(before.width);
+  await shot('plan-reading.png');
+  const block = page.locator('.doc .cm-block').first();
+  await block.hover();
+  await expect(block.getByTitle('Замечание к этому пункту')).toBeVisible();
+  await expect(accept(page, /^Принять план/)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.run-head')).toBeVisible();
+  await expect(body).toBeVisible();
+  // Решение прямо из чтения возвращает обычный экран прогона.
+  await page.getByRole('button', { name: 'Развернуть', exact: true }).click();
+  await accept(page, /^Принять план/).click();
+  await expect(page.locator('.run-head')).toBeVisible();
+});
+
 test('агент упал: причина видна в окне, прогон не висит', async () => {
   await startRun(l.page, 'Быстрая правка', 'СЛОМАЙ_АГЕНТА в src/math.js');
   await expect(l.page.getByText(/квота исчерпана/).first()).toBeVisible({ timeout: 60_000 });
+  await l.page.getByRole('button', { name: 'Сменить агента или модель' }).click();
+  await expect(
+    l.page
+      .getByRole('tab', { name: 'Модели' })
+      .or(l.page.getByRole('button', { name: 'Модели' }))
+      .first(),
+  ).toBeVisible();
 });
 
 test('перезапуск на приёмке: прогон на месте, принять можно после запуска', async () => {

@@ -78,6 +78,8 @@ export interface StageAttempt {
   errorKind?: FailureKind;
   tokens?: TokenUsage;
   model?: string;
+  /** Кто выполнял: агента роли можно сменить между попытками. Нет — стадия без агента или старая попытка. */
+  agent?: AgentKind;
 }
 
 export interface CheckResult {
@@ -314,9 +316,9 @@ export interface RunFile {
   /** Команда подготовки (установка зависимостей) уже выполнена в worktree. */
   prepared?: boolean;
   models: Models;
-  /** Уровни рассуждений по ролям на момент старта; нет — как в CLI. */
+  /** Уровни рассуждений по ролям; нет — как в CLI. */
   efforts?: Efforts;
-  /** Агенты по ролям на момент старта. */
+  /** Агенты по ролям: из настроек на момент старта или последнего продолжения человеком. */
   agents: Record<Role, AgentKind> & { visual?: AgentKind };
   status: RunStatus;
   /** Стадия, которая выполняется сейчас или будет запущена при продолжении. */

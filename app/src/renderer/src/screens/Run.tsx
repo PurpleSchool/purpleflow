@@ -31,7 +31,7 @@ import { Banner, LongRunBanner, Warnings } from './run/RunHeader';
 import { RunTitle } from './run/RunTitle';
 import { StageDrawer } from './run/StageDrawer';
 import { useRunGate } from './run/useRunGate';
-import { useStageDrawer } from './run/useStageDrawer';
+import { isPlanStage, useStageDrawer } from './run/useStageDrawer';
 import { MergeCheckNote, useMergeCheck } from './run/MergeCheckNote';
 import { currentStage, limitReason, reviewFixText, unstableText, withPicked } from './run/util';
 
@@ -157,7 +157,8 @@ export function RunScreen({ runId }: { runId: string }) {
     run.status === 'waiting' || (run.status === 'stopped' && (run.next === 'gate1' || run.next === 'gate2' || run.next === 'limit'))
       ? run.next
       : null;
-  const showPlan = d.drawer === 'plan' || d.drawer === 'gate1';
+  const showPlan = isPlanStage(d.drawer);
+  const reading = d.reading && showPlan && view === 'timeline';
   const lastReview = run.reviews.at(-1);
   const lastVisual = run.visuals?.at(-1);
   const unstableChecks = (run.tests.at(-1)?.checks ?? []).filter((x) => x.unstable);
@@ -231,7 +232,7 @@ export function RunScreen({ runId }: { runId: string }) {
     );
 
   return (
-    <div className="screen run run-v3">
+    <div className={`screen run run-v3 ${reading ? 'is-reading' : ''}`}>
       <RunTitle run={run} runId={runId} gate={gate} busy={busy} act={act} />
 
       <div className="run-body" style={managerLayout.style}>

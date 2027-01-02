@@ -14,6 +14,7 @@ import { killGroup, killPid } from './proc.js';
 import { backgroundProcessGroups, runProcessGroups } from './run-processes.js';
 import { afterChecks } from './route.js';
 import { IMPL_LIMIT, StopSignal } from './runtime.js';
+import { refreshAgents, runAgents } from './services/agents.js';
 import { attachmentsDir, saveAttachments } from './services/attachments.js';
 import { applyPending } from './services/control.js';
 import { stopPreview } from './services/preview.js';
@@ -30,8 +31,7 @@ import { stageCodeReview } from './stages/codereview.js';
 import { stageReview } from './stages/review.js';
 import { stageVisual } from './stages/visual.js';
 import { traced } from './trace.js';
-import type { AgentKind, Efforts, GateId, ReviewTarget, Role, RunFile, StartRunInput } from './types.js';
-import { DEFAULT_AGENTS, effortFor, enabledAgent } from './types.js';
+import type { GateId, ReviewTarget, RunFile, StartRunInput } from './types.js';
 
 /** После перезапуска приложения: прогоны, оборванные посреди стадии, помечаются остановленными. */
 export async function recover(k: Kernel): Promise<void> {
@@ -85,23 +85,10 @@ export async function recover(k: Kernel): Promise<void> {
 export async function start(k: Kernel, input: StartRunInput): Promise<string> {
   const s = k.opts.getSettings();
   // Нужны только агенты, выбранные для ролей: на машине может стоять один claude или один codex.
-  // Выключенный в настройках CLI роль не выполняет: она переходит на включённый, с его моделью по умолчанию.
-  const roles: Record<Role, AgentKind> = {
-    planner: enabledAgent(s, s.agents?.planner ?? DEFAULT_AGENTS.planner),
-    executor: enabledAgent(s, s.agents?.executor ?? DEFAULT_AGENTS.executor),
-    reviewer: enabledAgent(s, s.agents?.reviewer ?? DEFAULT_AGENTS.reviewer),
-  };
-  const models = { ...s.models };
-  for (const r of Object.keys(roles) as Role[]) if (roles[r] !== (s.agents?.[r] ?? DEFAULT_AGENTS[r])) models[r] = '';
-  // Уровень рассуждений — только тот, что понимает агент роли (у роли, переехавшей на другой CLI, его может не быть).
-  const efforts: Efforts = {};
-  for (const r of Object.keys(roles) as Role[]) {
-    const e = effortFor(roles[r], s.efforts?.[r]);
-    if (e) efforts[r] = e;
-  }
-  const visualAgent = enabledAgent(s, s.agents?.visual ?? 'claude');
-  if (visualAgent !== (s.agents?.visual ?? 'claude')) models.visual = '';
-  const tools = await k.tools(['git', 'openspec', ...new Set(Object.values(roles))]);
+  const { agents, models, efforts } = runAgents(s);
+  const roles = [agents.planner, agents.executor, agents.reviewer];
+  const visualAgent = agents.visual ?? 'claude';
+  const tools = await k.tools(['git', 'openspec', ...new Set(roles)]);
   const git = new Git(tools.git, k.opts.env);
   const mode = input.mode ?? 'task';
   // В ревью кода текст задачи — только на чём сосредоточиться, его можно не писать.
@@ -214,8 +201,8 @@ export async function start(k: Kernel, input: StartRunInput): Promise<string> {
     // В режиме «ветка» зависимости — уже установленные пользователем; подготовку не запускаем.
     prepared: Boolean(review) || workspace === 'branch' || !input.setupCommand?.trim(),
     models,
-    ...(Object.keys(efforts).length ? { efforts } : {}),
-    agents: { ...roles, ...(s.agents?.visual || visualAgent !== 'claude' ? { visual: visualAgent } : {}) },
+    ...(efforts ? { efforts } : {}),
+    agents,
     status: queued ? 'queued' : 'running',
     next: MODE_FIRST[mode],
     attempts: [],
@@ -380,6 +367,8 @@ export async function resume(k: Kernel, id: string) {
   if (r.status === 'finished' || r.status === 'cancelled') throw new Error('Прогон уже завершён');
   if (k.preparing.has(id)) return;
   if (r.baseProbeStash) await restoreProbeStash(k, r);
+  // Прогон стоял — человек мог сменить агента или модель, потому что на прежних кончился лимит.
+  if (r.status === 'stopped') refreshAgents(k, r);
   // Из очереди или не начавшийся — «Запустить сейчас», без оглядки на лимит одновременных прогонов.
   if (r.status === 'queued' || r.workspacePending) return launchQueued(k, r);
   await ensureOnBranch(k, r);
@@ -481,6 +470,7 @@ export async function rerunVisual(k: Kernel, id: string) {
   r.runCommand = runCommand;
   r.appUrl = appUrl;
   r.visual = true;
+  refreshAgents(k, r);
   const now = new Date().toISOString();
   for (const a of r.attempts)
     if (a.status === 'running') Object.assign(a, { status: 'done', endedAt: now, summary: a.summary ?? 'Перезапуск визуальной проверки' });
@@ -501,6 +491,7 @@ export async function skipChecks(k: Kernel, id: string) {
     throw new Error('Реализация ещё ни разу не завершилась — проверять нечего');
   await halt(k, id);
   const r = k.mustLoad(id);
+  if (before.status === 'stopped') refreshAgents(k, r);
   const now = new Date().toISOString();
   for (const a of r.attempts) if (a.status === 'running') Object.assign(a, { status: 'stopped', endedAt: now });
   const n = r.attempts.filter((a) => a.stage === 'tests').length + 1;

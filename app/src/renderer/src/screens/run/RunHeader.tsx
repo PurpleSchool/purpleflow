@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  Bot,
   Clock3,
   GitPullRequest,
   Trash2,
@@ -13,7 +14,7 @@ import {
   TriangleAlert,
   Wand2,
 } from 'lucide-react';
-import type { PrStatus, RunFile, StageId } from '@purpleflow/core';
+import type { FailureKind, PrStatus, RunFile, StageId } from '@purpleflow/core';
 import { useNow } from '../../components/Timeline';
 import { isGate } from '../../lib/bars';
 import { agentTime, ms } from '../../lib/clock';
@@ -24,6 +25,7 @@ import { DeleteRunPrompt } from '../../components/DeleteRunPrompt';
 import { tokens, usageTotal, when } from '../../lib/format';
 import { Lightbox } from './views/VisualView';
 import { bridge, cleanErr } from '../../lib/api';
+import { useActions } from '../../lib/store';
 import { MergeCheckNote, useMergeCheck } from './MergeCheckNote';
 import { BillingCard } from '../../components/BillingCta';
 
@@ -77,7 +79,11 @@ function CancelledBanner({ run }: { run: RunFile }) {
   );
 }
 
+/** Сбои, после которых помогает другой агент или другая модель. */
+const SWITCH_KINDS: FailureKind[] = ['trial', 'auth', 'balance', 'rate_limit', 'model', 'agent_limit', 'agent_exit', 'other'];
+
 export function Banner({ run }: { run: RunFile }) {
+  const { go } = useActions();
   if (run.status === 'finished') return null;
   if (run.status === 'queued') {
     return (
@@ -110,6 +116,14 @@ export function Banner({ run }: { run: RunFile }) {
               dedupe={run.id}
               retry="Затем нажмите «Продолжить» — стадия начнётся заново."
             />
+          )}
+          {failed && AGENT_STAGES.includes(failed.stage) && SWITCH_KINDS.includes(failed.errorKind ?? 'other') && (
+            <div className="banner-actions">
+              <Button tone="ghost" icon={<Bot size={14} />} onClick={() => go({ name: 'settings', tab: 'models' })}>
+                Сменить агента или модель
+              </Button>
+              <span className="muted">Потом нажмите «Продолжить» — прогон возьмёт новый выбор.</span>
+            </div>
           )}
         </div>
       </div>

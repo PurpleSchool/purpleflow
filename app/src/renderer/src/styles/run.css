@@ -1497,3 +1497,47 @@ body.is-col-resizing .monaco-editor {
 .run-files .chat-code {
   margin: 0;
 }
+
+/* Чтение плана на всё окно: остаются план и панель решения, колонка текста — удобной ширины. */
+.run-v3.is-reading {
+  padding-top: var(--page-top);
+}
+.is-reading > .run-head,
+.is-reading .manager,
+.is-reading .run-main > .tab-groups,
+.is-reading .run-main > .banner,
+.is-reading .split-left {
+  display: none;
+}
+.run-v3.is-reading .run-body,
+.is-reading .split.is-open {
+  grid-template-columns: minmax(0, 1fr);
+}
+.is-reading .details {
+  margin-left: var(--s-4);
+}
+.is-reading .plan,
+.is-reading .drawer-body > .repro {
+  width: min(100%, 980px);
+  margin-inline: auto;
+}
+/* Баг: вывод проверки прокручивается вместе с планом, а не отнимает у него высоту. */
+.drawer-body.has-repro {
+  display: block;
+  overflow: auto;
+}
+.drawer-body.has-repro > .scroll {
+  overflow: visible;
+}
+/* Узкая панель: у кнопки только значок, иначе она наезжает на название стадии. */
+.details {
+  container-type: inline-size;
+}
+.read-toggle {
+  flex: none;
+}
+@container (max-width: 560px) {
+  .read-toggle > span {
+    display: none;
+  }
+}

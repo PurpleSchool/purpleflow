@@ -1,6 +1,6 @@
 // Детали стадии справа от таймлайна: кто выполнял, попытки и результат стадии.
 import type { LineComment, ReviewItem, RunFile, StageId } from '@purpleflow/core';
-import { Sparkles, X } from 'lucide-react';
+import { Maximize2, Minimize2, Sparkles, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { ChangeDocs } from '../../../../shared/ipc';
 import { PillTabs } from '../../components/PillTabs';
@@ -10,7 +10,7 @@ import { Button, Empty } from '../../components/ui';
 import { bridge } from '../../lib/api';
 import { nodeState, runStages } from '../../lib/stages';
 import { onCoreEvent } from '../../lib/store';
-import type { StageDrawerState } from './useStageDrawer';
+import { isPlanStage, type StageDrawerState } from './useStageDrawer';
 import { LOG_TITLE } from './util';
 import { ReproView, TestsView } from './views/ChecksViews';
 import { ClarifyView } from './views/ClarifyView';
@@ -41,7 +41,7 @@ export function StageDrawer({
 }) {
   const { drawer, attempt, attemptIdx, tries, closing, close } = d;
   const stageDef = runStages(run).find((x) => x.id === drawer);
-  const showPlan = drawer === 'plan' || drawer === 'gate1';
+  const showPlan = isPlanStage(drawer);
   const docs = useChangeDocs(runId, showPlan, `${run.next}:${run.status}`);
   if (!stageDef) return null;
 
@@ -55,7 +55,11 @@ export function StageDrawer({
     attempt && LOG_TITLE[drawer] && !clarifyQuestions
       ? { title: LOG_TITLE[drawer]!, attempt: attempt.attempt, stage: drawer, live: attempt.status === 'running' }
       : undefined;
-  const visualAgent = run.agents.visual ?? 'claude';
+  const withRepro = showPlan && !inProgress && run.mode === 'bug' && Boolean(run.repro);
+  // Агента и модель могли сменить между попытками — у попытки показываем того, кто её выполнял.
+  const visualAgent = attempt?.agent ?? run.agents.visual ?? 'claude';
+  const roleAgent = stageDef.role && (attempt?.agent ?? run.agents[stageDef.role]);
+  const roleModel = stageDef.role && (attempt?.agent ? attempt.model : run.models[stageDef.role]);
 
   return (
     <div className={`details ${closing ? 'is-closing' : ''}`} key={drawer}>
@@ -64,13 +68,13 @@ export function StageDrawer({
         <div className="drawer-title">
           <strong>{stageDef.title}</strong>
           <span>
-            {drawer === 'visual' ? visualAgent : stageDef.role ? run.agents[stageDef.role] : stageDef.actor}
+            {drawer === 'visual' ? visualAgent : (roleAgent ?? stageDef.actor)}
             {drawer === 'visual'
               ? attempt?.model && attempt.model !== visualAgent
                 ? ` · ${attempt.model}`
                 : ''
-              : stageDef.role && run.models[stageDef.role]
-                ? ` · ${run.models[stageDef.role]}`
+              : roleModel
+                ? ` · ${roleModel}`
                 : ''}
             {attempt?.summary ? ` — ${attempt.summary}` : ''}
           </span>
@@ -87,11 +91,23 @@ export function StageDrawer({
             }))}
           />
         )}
+        {showPlan && !inProgress && (
+          <Button
+            tone="ghost"
+            icon={d.reading ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+            title={d.reading ? 'Вернуться к таймлайну (Esc)' : 'Развернуть план на всё окно'}
+            aria-label={d.reading ? 'Свернуть' : 'Развернуть'}
+            className="read-toggle"
+            onClick={() => d.setReading(!d.reading)}
+          >
+            {d.reading ? 'Свернуть' : 'Развернуть'}
+          </Button>
+        )}
         <Button tone="quiet" icon={<X size={18} />} title="Свернуть детали (Esc)" onClick={close} />
       </header>
-      <div className="drawer-body">
+      <div className={`drawer-body ${withRepro ? 'has-repro' : ''}`}>
         {inProgress && attempt && <InProgress stage={drawer} attempt={attempt} />}
-        {showPlan && !inProgress && run.mode === 'bug' && run.repro && <ReproView run={run} kind="bug" />}
+        {withRepro && <ReproView run={run} kind="bug" />}
         {showPlan && !inProgress && (
           <PlanView docs={docs} run={run} comments={comments} onComments={onComments} editable={gate === 'gate1'} />
         )}

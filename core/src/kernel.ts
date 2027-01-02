@@ -13,7 +13,7 @@ import { FailureError } from './failure.js';
 import { run as runProc, setPidTracker } from './proc.js';
 import { Prompts } from './prompts.js';
 import { type BasePrep, type CoreOptions, type Listener, StopSignal, type Tools } from './runtime.js';
-import { STAGE_TITLES, isGate } from './stage-info.js';
+import { STAGE_TITLES, isGate, stageAgent } from './stage-info.js';
 import { noteClaudeLimit } from './services/limits.js';
 import { RunStore } from './store.js';
 import { setTraceFile, trace } from './trace.js';
@@ -184,6 +184,8 @@ export class Kernel {
   begin(run: RunFile, stage: StageId, model?: string, quiet = false): StageAttempt {
     const n = run.attempts.filter((a) => a.stage === stage).length + 1;
     const a: StageAttempt = { stage, attempt: n, startedAt: new Date().toISOString(), status: 'running', model: model || undefined };
+    const agent = stageAgent(run, stage);
+    if (agent) a.agent = agent;
     run.attempts.push(a);
     this.save(run);
     if (!isGate(stage) && !quiet) this.log(run, '\n' + c.violet(c.bold(`━━ ${STAGE_TITLES[stage]} · попытка ${n}`)) + '\n');

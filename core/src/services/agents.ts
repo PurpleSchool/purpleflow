@@ -4,13 +4,13 @@ import { mockupMcp } from './mockups.js';
 import { runMockups } from './prompting.js';
 import os from 'node:os';
 import path from 'node:path';
-import { addUsage, type AgentResult } from '../agents/common.js';
+import { addUsage, c, type AgentResult } from '../agents/common.js';
 import { prependPath } from '../env.js';
 import { FailureError } from '../failure.js';
 import { StopSignal } from '../runtime.js';
 import type { Kernel } from '../kernel.js';
-import type { AgentKind, Role, RunFile } from '../types.js';
-import { AGENT_KINDS, DEFAULT_AGENTS, effortFor, enabledAgents } from '../types.js';
+import type { AgentKind, CoreSettings, Efforts, Role, RunFile } from '../types.js';
+import { AGENT_KINDS, DEFAULT_AGENTS, effortFor, enabledAgent, enabledAgents } from '../types.js';
 import { knowledgeBlock, relatedRepos } from './projects.js';
 import { workDir } from './repos.js';
 
@@ -172,8 +172,48 @@ export function claudeModel(k: Kernel, agents: Partial<Record<Role, AgentKind>> 
   return '';
 }
 
+const ROLES: Role[] = ['planner', 'executor', 'reviewer'];
+
 /**
- * Запуск агента роли: claude или codex — как выбрано в настройках на момент старта прогона.
+ * Агенты, модели и уровни рассуждений ролей из настроек — то, что записывается в прогон.
+ * Выключенный в настройках CLI роль не выполняет: она переходит на включённый, с его моделью по умолчанию.
+ */
+export function runAgents(s: CoreSettings): Pick<RunFile, 'agents' | 'models' | 'efforts'> {
+  const chosen = { ...DEFAULT_AGENTS, ...s.agents };
+  const models = { ...s.models };
+  const agents: RunFile['agents'] = {
+    planner: enabledAgent(s, chosen.planner),
+    executor: enabledAgent(s, chosen.executor),
+    reviewer: enabledAgent(s, chosen.reviewer),
+  };
+  const efforts: Efforts = {};
+  for (const r of ROLES) {
+    if (agents[r] !== chosen[r]) models[r] = '';
+    // Уровень рассуждений — только тот, что понимает агент роли (у роли, переехавшей на другой CLI, его может не быть).
+    const e = effortFor(agents[r], s.efforts?.[r]);
+    if (e) efforts[r] = e;
+  }
+  const visual = enabledAgent(s, s.agents?.visual ?? 'claude');
+  if (visual !== (s.agents?.visual ?? 'claude')) models.visual = '';
+  if (s.agents?.visual || visual !== 'claude') agents.visual = visual;
+  return { agents, models, efforts: Object.keys(efforts).length ? efforts : undefined };
+}
+
+/**
+ * Человек продолжает прогон — роли берём из нынешних настроек: на прежних агенте или модели мог кончиться лимит.
+ * Идущий прогон смена настроек не трогает. Сохраняет прогон вызывающий.
+ */
+export function refreshAgents(k: Kernel, run: RunFile) {
+  const next = runAgents(k.opts.getSettings());
+  const name = (x: Pick<RunFile, 'agents' | 'models'>, r: Role) => `${x.agents[r]}${x.models[r] ? ` · ${x.models[r]}` : ''}`;
+  const titles: Record<Role, string> = { planner: 'планировщик', executor: 'исполнитель', reviewer: 'ревьюер' };
+  const changed = ROLES.filter((r) => name(run, r) !== name(next, r)).map((r) => `${titles[r]}: ${name(run, r)} → ${name(next, r)}`);
+  Object.assign(run, next);
+  if (changed.length) k.log(run, c.violet(`⇄ агенты из настроек — ${changed.join('; ')}`) + '\n');
+}
+
+/**
+ * Запуск агента роли: claude, codex, opencode или agy — как записано в прогоне (runAgents, refreshAgents).
  * readOnly — стадия не меняет файлы (уточнение, ревью): у claude это требование промпта, инструменты не ограничены; у codex — песочница read-only.
  */
 export async function runRole(
